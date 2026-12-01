@@ -1,4 +1,4 @@
-﻿/**
+/**
  * dsh-weather-sandbox — host half.
  *
  * The merge of two plugins that each owned exactly one stage of the window:
@@ -65,7 +65,7 @@ const SKILLS = [
     // 写进工作区时用的文件名和标题（中文，用户一眼能看懂）
     manualName: '创世大陆-操作手册.md',
     manualTitle: '创世大陆 · 操作手册',
-    description: '创世大陆——AI 原生方块世界的操作手册。当用户提到创世大陆、方块世界、建建筑、盖房子、凉亭、船舫、拆除、图纸、宏仓库、大肥鱼做梦，或你要调用 voxel_build / voxel_scene / voxel_demolish / voxel_query / voxel_rate / voxel_place / voxel_reset 时读这一份。',
+    description: '创世大陆——AI 原生方块世界的操作手册。当用户提到创世大陆、方块世界、建建筑、盖房子、凉亭、船舫、拆除、图纸、宏仓库、大肥鱼做梦，或你要调用 voxel_build / voxel_scene / voxel_demolish / voxel_query / voxel_rate / voxel_place / voxel_reset / voxel_merge / voxel_resize / voxel_mirror / voxel_read_building / voxel_move / voxel_rotate / voxel_image / voxel_layered 时读这一份。',
   },
   {
     dir: 'arch-axioms',
