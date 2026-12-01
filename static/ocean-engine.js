@@ -145,7 +145,13 @@ function main() {
   const EXPOSURE    = 1.0
   const BLOOM_STR   = 0.28
   const BLOOM_RADIUS = 0.3
-  const BLOOM_THR   = 0.9
+  // 【0.9 -> 0.8：给发光方块补一点光晕】
+  // 这是光晕的"入场券"门槛：亮度超过它才被提取去模糊叠加。
+  // 调低 = 更多东西泛光。调到 0.8 是折中：
+  //   档7 的黄色亮度约 0.93、青色 0.74 —— 黄会明显泛光，青轻微
+  //   太阳和海面高光本来就在 1.0 以上，仍然最亮，不会被抢戏
+  // 0.75 试过，画面整体偏脏（海面高光连成一片）；0.9 时方块又不够。
+  const BLOOM_THR   = 0.8
   const DETAIL_RADIUS = 140.0
 
   const WAVES = [
@@ -3531,28 +3537,52 @@ function main() {
 
   // 把「离相机的米数」变成「世界 z」。两种模式两套公式：
   //   主世界：  worldZ = 8.5 - (dist - 8.5)        ← 相机在 [0,5.5,17]
-  //   方块大陆：worldZ = HALF - dist               ← 相机在 [0,14,52]，底板 -48..+48
-  // 第二个公式的意义：dist 直接就是「从底板近边往里走多少米」，
-  // dist=0 → worldZ=+48（离相机最近的边），dist=SIZE → worldZ=-48（最远的边）。
-  // 这样整个 96 米都走得到，和相机站在哪儿无关 —— 这正是「只能走一半」的修法。
+  //   方块大陆：worldZ 映射到原点前后 ±40 米的带子 ← 相机在 [0,14,52]，绕原点看
+  //
+  // 【方块模式那条公式为什么改了】
+  // 原来是 worldZ = HALF - dist（HALF = size/2）。
+  // SIZE=96 时 HALF=48，dist=8.5 → worldZ=39.5，相机在 z=52 朝 -z 看，
+  // 鱼正好在画面前方，看得见。
+  // 但 SIZE 放大到 420 之后：worldZ = 210 - 8.5 = 201.5，
+  // 相机还在 z=52 → 鱼跑到【镜头背后】150 米，直接被裁掉。
+  // 「开方块大陆鱼就消失」就是这个原因，不是没画，是画在了镜头后面。
+  //
+  // 新公式把可走范围钉在原点前后 ±40 米，和 SIZE 无关。
+  // 以后 SIZE 再怎么改，都不会把鱼甩出取景框。
   function moduleWorldZ(dist) {
     if (showVoxel && voxelPass && typeof voxelPass.world === 'function') {
       try {
         const w = voxelPass.world()
-        if (Number.isFinite(w.size) && w.size > 0) return w.size * 0.5 - dist
+        if (Number.isFinite(w.size) && w.size > 0) {
+          // dist ∈ [1.5, 81.5]  →  worldZ ∈ [+40, -40]
+          // span 固定 80：和 __ossPetDistRange / __ossPetDistFromWorldZ
+          // 三处共用一个尺度，改一处必须三处一起改。
+          const span = 80
+          const t = Math.max(0, Math.min(1, (dist - 1.5) / span))
+          return 40 - t * 80
+        }
       } catch (error) { /* 拿不到就退回主世界映射 */ }
     }
     return PET_POS[2] - (dist - CAM_TO_PET)
   }
 
   // 当前模式下 dist 的合法范围（客户端钳制用，避免两边各写一套边界）。
+  //
+  // 【方块模式这里必须跟着 moduleWorldZ 走】
+  // 上一版返回 1.5 ~ size-1.5（SIZE=420 时就是 1.5~418.5），
+  // 但 moduleWorldZ 把这 417 米压缩成 ±40 米 —— 结果按一次方向键
+  // dist 只 +1.6，世界 z 才挪 0.31 米，鱼慢得像爬。
+  // 现在让 dist 的范围就在 ±40 对应的 1.5~81.5 之间，
+  // 一次按键 ≈ 1.6/80*80 = 1.6 米，和主世界的步长手感一致。
   window.__ossPetDistRange = () => {
     if (showVoxel && voxelPass && typeof voxelPass.world === 'function') {
       try {
         const w = voxelPass.world()
         if (Number.isFinite(w.size) && w.size > 0) {
-          const inset = 1.5
-          return { min: inset, max: w.size - inset }
+          // moduleWorldZ: t = (dist-1.5)/span, worldZ = 40 - t*80
+          // 要求 worldZ ∈ [+40, -40]，dist ∈ [1.5, 1.5+span]
+          // span 用固定 80，等价于「±40 米带子」，和 SIZE 解耦
+          return { min: 1.5, max: 81.5 }
         }
       } catch (error) { /* 退回默认 */ }
     }
@@ -3567,7 +3597,14 @@ function main() {
     if (showVoxel && voxelPass && typeof voxelPass.world === 'function') {
       try {
         const w = voxelPass.world()
-        if (Number.isFinite(w.size) && w.size > 0) return w.size * 0.5 - worldZ
+        if (Number.isFinite(w.size) && w.size > 0) {
+          // moduleWorldZ 的反函数：worldZ = 40 - t*80  →  t = (40 - worldZ)/80
+          //                                dist = 1.5 + t*80
+          // span 固定 80，和 moduleWorldZ / __ossPetDistRange 一致。
+          const span = 80
+          const t = Math.max(0, Math.min(1, (40 - worldZ) / 80))
+          return 1.5 + t * span
+        }
       } catch (error) { /* 退回默认 */ }
     }
     return PET_POS[2] + CAM_TO_PET - worldZ

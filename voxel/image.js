@@ -1,52 +1,216 @@
 /**
- * JPEG 解码器 —— 基于 jpeg-js 0.4.4 的 decoder（MIT / Apache-2.0 双许可）。
+ * 图片处理：解码 + 采样 + 分层。
  *
- * 【为什么直接用别人的，而不是自己重写】
- * 我试过自己写。段解析、霍夫曼表、IDCT 都写对了（前几个块的系数逐位
- * 和 Python 手动解码一致），但位流在 18 个重启间隔之后偏了 31 字节，
- * 之后整幅图错位。根因是某个块在 AC 解码时多读或少读了几位 ——
- * 这种问题需要逐个 MCU 对照参考实现才能定位，不是靠猜能解决的。
+ *   decodePng / decodeJpeg    文件字节 → RGB 像素
+ *   sampleToGrid              RGB 像素 → 颜色索引网格
+ *   detectBackground          RGB 像素 → 背景色
+ *   backgroundMask            背景色 → 蒙版（1 = 背景）
+ *   splitLayers               蒙版 → 背景层 + 人物层
  *
- * jpeg-js 是零依赖纯 JS，1151 行，经过大量真实图片验证。
- * 原样搬过来，比一个半成品可靠得多。
+ * JPEG 部分改造自 jpeg-js 0.4.4（MIT / Apache-2.0），
+ * 许可原文见 LICENSES/jpeg-js-LICENSE.txt
  *
- * 【改动】
- *   · 末尾 module.exports 改成 export default（ESM）
- *   · 加了这段头部说明
- *   其余一个字符没动。
- *
- * 【原始许可】
- *   本文件源自 https://github.com/eugeneware/jpeg-js
- *   - decoder 原始版本 Copyright 2011 notmasteryet，Apache License 2.0
- *   - jpeg-js 包装 Copyright (c) 2014 Eugene Ware，BSD 3-Clause
- *   完整许可文本见插件根目录 LICENSES/jpeg-js-LICENSE.txt
+ * 浏览器端有一份等效实现（界面面板的抠图预览用）——
+ * 两边判据必须一致：从四条边找背景色、洪水填充、连通区域才算背景。
  */
+import { inflateSync } from 'node:zlib'
 
-/* -*- tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- /
-/* vim: set shiftwidth=2 tabstop=2 autoindent cindent expandtab: */
-/*
-   Copyright 2011 notmasteryet
+// ============================================================
+//  一、PNG 解码（自己写的，只用 node:zlib）
+// ============================================================
 
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-       http://www.apache.org/licenses/LICENSE-2.0
+/**
+ * 解码 PNG。
+ * @param {Buffer} buf 原始文件字节
+ * @returns {{width:number, height:number, data:Uint8Array} | null}
+ *          data 是 RGB 三通道（每像素 3 字节），解码失败返回 null
+ */
+function decodePng(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return null
+  if (!buf.subarray(0, 8).equals(PNG_SIG)) return null
 
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-*/
+  let off = 8
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  let interlace = 0
+  let palette = null
+  let trns = null
+  const idat = []
 
-// - The JPEG specification can be found in the ITU CCITT Recommendation T.81
-//   (www.w3.org/Graphics/JPEG/itu-t81.pdf)
-// - The JFIF specification can be found in the JPEG File Interchange Format
-//   (www.w3.org/Graphics/JPEG/jfif3.pdf)
-// - The Adobe Application-Specific JPEG markers in the Supporting the DCT Filters
-//   in PostScript Level 2, Technical Note #5116
-//   (partners.adobe.com/public/developer/en/ps/sdk/5116.DCT_Filter.pdf)
+  // ---- 读所有 chunk ----
+  while (off + 8 <= buf.length) {
+    const len = buf.readUInt32BE(off)
+    const type = buf.toString('ascii', off + 4, off + 8)
+    const dataStart = off + 8
+    const dataEnd = dataStart + len
+    if (dataEnd + 4 > buf.length) break
+
+    if (type === 'IHDR') {
+      width = buf.readUInt32BE(dataStart)
+      height = buf.readUInt32BE(dataStart + 4)
+      bitDepth = buf[dataStart + 8]
+      colorType = buf[dataStart + 9]
+      interlace = buf[dataStart + 12]
+    } else if (type === 'PLTE') {
+      palette = buf.subarray(dataStart, dataEnd)
+    } else if (type === 'tRNS') {
+      trns = buf.subarray(dataStart, dataEnd)
+    } else if (type === 'IDAT') {
+      idat.push(buf.subarray(dataStart, dataEnd))
+    } else if (type === 'IEND') {
+      break
+    }
+
+    off = dataEnd + 4 // 跳过 CRC
+  }
+
+  // 只处理能处理的格式
+  if (!width || !height) return null
+  if (bitDepth !== 8) return null
+  if (interlace !== 0) return null
+
+  const channels = colorType === 0 ? 1
+    : colorType === 2 ? 3
+      : colorType === 3 ? 1
+        : colorType === 4 ? 2
+          : colorType === 6 ? 4
+            : 0
+  if (!channels) return null
+  if (colorType === 3 && !palette) return null
+
+  let raw
+  try {
+    raw = inflateSync(Buffer.concat(idat))
+  } catch (error) {
+    return null
+  }
+
+  const stride = width * channels
+  if (raw.length < (stride + 1) * height) return null
+
+  // ---- 反滤波（PNG 的 5 种滤波，逐行还原）----
+  const out = Buffer.alloc(stride * height)
+  let pos = 0
+  for (let y = 0; y < height; y++) {
+    const filter = raw[pos]
+    pos += 1
+    const rowStart = y * stride
+    const prevStart = (y - 1) * stride
+    for (let x = 0; x < stride; x++) {
+      const cur = raw[pos + x]
+      const left = x >= channels ? out[rowStart + x - channels] : 0
+      const up = y > 0 ? out[prevStart + x] : 0
+      const upLeft = (y > 0 && x >= channels) ? out[prevStart + x - channels] : 0
+      let val
+      switch (filter) {
+        case 0: val = cur; break
+        case 1: val = cur + left; break
+        case 2: val = cur + up; break
+        case 3: val = cur + ((left + up) >> 1); break
+        case 4: {
+          // Paeth 预测器
+          const p = left + up - upLeft
+          const pa = Math.abs(p - left)
+          const pb = Math.abs(p - up)
+          const pc = Math.abs(p - upLeft)
+          val = cur + (pa <= pb && pa <= pc ? left : (pb <= pc ? up : upLeft))
+          break
+        }
+        default: return null
+      }
+      out[rowStart + x] = val & 0xff
+    }
+    pos += stride
+  }
+
+  // ---- 统一转成 RGB ----
+  const rgb = new Uint8Array(width * height * 3)
+  for (let i = 0; i < width * height; i++) {
+    let r = 0, g = 0, b = 0, a = 255
+    const si = i * channels
+    if (colorType === 0) {              // 灰度
+      r = g = b = out[si]
+    } else if (colorType === 2) {       // RGB
+      r = out[si]; g = out[si + 1]; b = out[si + 2]
+    } else if (colorType === 3) {       // 调色板
+      const idx = out[si]
+      const pi = idx * 3
+      r = palette[pi]; g = palette[pi + 1]; b = palette[pi + 2]
+      if (trns && idx < trns.length) a = trns[idx]
+    } else if (colorType === 4) {       // 灰度+alpha
+      r = g = b = out[si]; a = out[si + 1]
+    } else if (colorType === 6) {       // RGBA
+      r = out[si]; g = out[si + 1]; b = out[si + 2]; a = out[si + 3]
+    }
+    // 透明像素按白色处理：方块世界里没有「透明」，白底最不突兀
+    if (a < 128) { r = 240; g = 240; b = 234 }
+    rgb[i * 3] = r
+    rgb[i * 3 + 1] = g
+    rgb[i * 3 + 2] = b
+  }
+
+  return { width, height, data: rgb }
+}
+
+/**
+ * 把图片采样成 cols×rows 的颜色索引网格。
+ *
+ * @param {{width:number,height:number,data:Uint8Array}} img decodePng 的结果
+ * @param {number} cols
+ * @param {number} rows
+ * @param {Array<[number,number,number]>} palette RGB 数组，按索引排列
+ * @returns {number[][]} rows 行 × cols 列的调色板索引
+ */
+function sampleToGrid(img, cols, rows, palette) {
+  const grid = []
+  const cw = img.width / cols
+  const ch = img.height / rows
+  // 每格只取中心 60% 的区域做平均，避开格线和边缘杂色
+  const inset = 0.2
+
+  for (let ry = 0; ry < rows; ry++) {
+    const row = []
+    for (let rx = 0; rx < cols; rx++) {
+      const x0 = Math.floor((rx + inset) * cw)
+      const x1 = Math.max(x0 + 1, Math.floor((rx + 1 - inset) * cw))
+      const y0 = Math.floor((ry + inset) * ch)
+      const y1 = Math.max(y0 + 1, Math.floor((ry + 1 - inset) * ch))
+
+      let sr = 0, sg = 0, sb = 0, n = 0
+      for (let y = y0; y < y1; y++) {
+        if (y < 0 || y >= img.height) continue
+        for (let x = x0; x < x1; x++) {
+          if (x < 0 || x >= img.width) continue
+          const i = (y * img.width + x) * 3
+          sr += img.data[i]; sg += img.data[i + 1]; sb += img.data[i + 2]
+          n++
+        }
+      }
+      if (!n) { row.push(0); continue }
+      const r = sr / n, g = sg / n, b = sb / n
+
+      // 最近邻匹配
+      let best = 0
+      let bestD = Infinity
+      for (let k = 0; k < palette.length; k++) {
+        const p = palette[k]
+        const d = (r - p[0]) ** 2 + (g - p[1]) ** 2 + (b - p[2]) ** 2
+        if (d < bestD) { bestD = d; best = k }
+      }
+      row.push(best)
+    }
+    grid.push(row)
+  }
+  return grid
+}
+
+// ============================================================
+//  二、JPEG 解码（只支持 SOF0 / SOF1 基线，不支持渐进式）
+// ============================================================
 
 var JpegImage = (function jpegImage() {
   "use strict";
@@ -115,14 +279,12 @@ var JpegImage = (function jpegImage() {
   }
 
   function decodeScan(data, offset,
-                      frame, components, resetInterval,
-                      spectralStart, spectralEnd,
-                      successivePrev, successive, opts) {
+                    frame, components, resetInterval, opts) {
     var precision = frame.precision;
     var samplesPerLine = frame.samplesPerLine;
     var scanLines = frame.scanLines;
     var mcusPerLine = frame.mcusPerLine;
-    var progressive = frame.progressive;
+
     var maxH = frame.maxH, maxV = frame.maxV;
 
     var startOffset = offset, bitsData = 0, bitsCount = 0;
@@ -189,94 +351,6 @@ var JpegImage = (function jpegImage() {
         k++;
       }
     }
-    function decodeDCFirst(component, zz) {
-      var t = decodeHuffman(component.huffmanTableDC);
-      var diff = t === 0 ? 0 : (receiveAndExtend(t) << successive);
-      zz[0] = (component.pred += diff);
-    }
-    function decodeDCSuccessive(component, zz) {
-      zz[0] |= readBit() << successive;
-    }
-    var eobrun = 0;
-    function decodeACFirst(component, zz) {
-      if (eobrun > 0) {
-        eobrun--;
-        return;
-      }
-      var k = spectralStart, e = spectralEnd;
-      while (k <= e) {
-        var rs = decodeHuffman(component.huffmanTableAC);
-        var s = rs & 15, r = rs >> 4;
-        if (s === 0) {
-          if (r < 15) {
-            eobrun = receive(r) + (1 << r) - 1;
-            break;
-          }
-          k += 16;
-          continue;
-        }
-        k += r;
-        var z = dctZigZag[k];
-        zz[z] = receiveAndExtend(s) * (1 << successive);
-        k++;
-      }
-    }
-    var successiveACState = 0, successiveACNextValue;
-    function decodeACSuccessive(component, zz) {
-      var k = spectralStart, e = spectralEnd, r = 0;
-      while (k <= e) {
-        var z = dctZigZag[k];
-        var direction = zz[z] < 0 ? -1 : 1;
-        switch (successiveACState) {
-        case 0: // initial state
-          var rs = decodeHuffman(component.huffmanTableAC);
-          var s = rs & 15, r = rs >> 4;
-          if (s === 0) {
-            if (r < 15) {
-              eobrun = receive(r) + (1 << r);
-              successiveACState = 4;
-            } else {
-              r = 16;
-              successiveACState = 1;
-            }
-          } else {
-            if (s !== 1)
-              throw new Error("invalid ACn encoding");
-            successiveACNextValue = receiveAndExtend(s);
-            successiveACState = r ? 2 : 3;
-          }
-          continue;
-        case 1: // skipping r zero items
-        case 2:
-          if (zz[z])
-            zz[z] += (readBit() << successive) * direction;
-          else {
-            r--;
-            if (r === 0)
-              successiveACState = successiveACState == 2 ? 3 : 0;
-          }
-          break;
-        case 3: // set value for a zero item
-          if (zz[z])
-            zz[z] += (readBit() << successive) * direction;
-          else {
-            zz[z] = successiveACNextValue << successive;
-            successiveACState = 0;
-          }
-          break;
-        case 4: // eob
-          if (zz[z])
-            zz[z] += (readBit() << successive) * direction;
-          break;
-        }
-        k++;
-      }
-      if (successiveACState === 4) {
-        eobrun--;
-        if (eobrun === 0)
-          successiveACState = 0;
-      }
-    }
     function decodeMcu(component, decode, mcu, row, col) {
       var mcuRow = (mcu / mcusPerLine) | 0;
       var mcuCol = mcu % mcusPerLine;
@@ -298,15 +372,7 @@ var JpegImage = (function jpegImage() {
 
     var componentsLength = components.length;
     var component, i, j, k, n;
-    var decodeFn;
-    if (progressive) {
-      if (spectralStart === 0)
-        decodeFn = successivePrev === 0 ? decodeDCFirst : decodeDCSuccessive;
-      else
-        decodeFn = successivePrev === 0 ? decodeACFirst : decodeACSuccessive;
-    } else {
-      decodeFn = decodeBaseline;
-    }
+    var decodeFn = decodeBaseline;
 
     var mcu = 0, marker;
     var mcuExpected;
@@ -322,7 +388,6 @@ var JpegImage = (function jpegImage() {
       // reset interval stuff
       for (i = 0; i < componentsLength; i++)
         components[i].pred = 0;
-      eobrun = 0;
 
       if (componentsLength == 1) {
         component = components[0];
@@ -546,8 +611,6 @@ var JpegImage = (function jpegImage() {
       }
     }
 
-    requestMemoryAllocation(samplesPerLine * blocksPerColumn * 8);
-
     var i, j;
     for (var blockRow = 0; blockRow < blocksPerColumn; blockRow++) {
       var scanLine = blockRow << 3;
@@ -624,7 +687,6 @@ var JpegImage = (function jpegImage() {
             var blocks = [];
 
             // Each block is a Int32Array of length 64 (4 x 64 = 256 bytes)
-            requestMemoryAllocation(blocksToAllocate * 256);
 
             for (var i = 0; i < blocksPerColumnForMcu; i++) {
               var row = [];
@@ -727,7 +789,6 @@ var JpegImage = (function jpegImage() {
             var quantizationTablesEnd = quantizationTablesLength + offset - 2;
             while (offset < quantizationTablesEnd) {
               var quantizationTableSpec = data[offset++];
-              requestMemoryAllocation(64 * 4);
               var tableData = new Int32Array(64);
               if ((quantizationTableSpec >> 4) === 0) { // 8 bit values
                 for (j = 0; j < 64; j++) {
@@ -747,11 +808,11 @@ var JpegImage = (function jpegImage() {
 
           case 0xFFC0: // SOF0 (Start of Frame, Baseline DCT)
           case 0xFFC1: // SOF1 (Start of Frame, Extended DCT)
-          case 0xFFC2: // SOF2 (Start of Frame, Progressive DCT)
+
             readUint16(); // skip data length
             frame = {};
             frame.extended = (fileMarker === 0xFFC1);
-            frame.progressive = (fileMarker === 0xFFC2);
+
             frame.precision = data[offset++];
             frame.scanLines = readUint16();
             frame.samplesPerLine = readUint16();
@@ -797,7 +858,6 @@ var JpegImage = (function jpegImage() {
               for (j = 0; j < 16; j++, offset++) {
                 codeLengthSum += (codeLengths[j] = data[offset]);
               }
-              requestMemoryAllocation(16 + codeLengthSum);
               var huffmanValues = new Uint8Array(codeLengthSum);
               for (j = 0; j < codeLengthSum; j++, offset++)
                 huffmanValues[j] = data[offset];
@@ -830,13 +890,9 @@ var JpegImage = (function jpegImage() {
               component.huffmanTableAC = huffmanTablesAC[tableSpec & 15];
               components.push(component);
             }
-            var spectralStart = data[offset++];
-            var spectralEnd = data[offset++];
-            var successiveApproximation = data[offset++];
+            offset += 3;   // 基线 JPEG 固定是 0,63,0
             var processed = decodeScan(data, offset,
-              frame, components, resetInterval,
-              spectralStart, spectralEnd,
-              successiveApproximation >> 4, successiveApproximation & 15, this.opts);
+              frame, components, resetInterval, this.opts);
             offset += processed;
             break;
 
@@ -906,7 +962,6 @@ var JpegImage = (function jpegImage() {
       var Y, Cb, Cr, K, C, M, Ye, R, G, B;
       var colorTransform;
       var dataLength = width * height * this.components.length;
-      requestMemoryAllocation(dataLength);
       var data = new Uint8Array(dataLength);
       switch (this.components.length) {
         case 1:
@@ -1020,7 +1075,7 @@ var JpegImage = (function jpegImage() {
       }
       return data;
     },
-    copyToImageData: function copyToImageData(imageData, formatAsRGBA) {
+    copyToImageData: function copyToImageData(imageData) {
       var width = imageData.width, height = imageData.height;
       var imageDataArray = imageData.data;
       var data = this.getData(width, height);
@@ -1035,9 +1090,6 @@ var JpegImage = (function jpegImage() {
               imageDataArray[j++] = Y;
               imageDataArray[j++] = Y;
               imageDataArray[j++] = Y;
-              if (formatAsRGBA) {
-                imageDataArray[j++] = 255;
-              }
             }
           }
           break;
@@ -1051,9 +1103,6 @@ var JpegImage = (function jpegImage() {
               imageDataArray[j++] = R;
               imageDataArray[j++] = G;
               imageDataArray[j++] = B;
-              if (formatAsRGBA) {
-                imageDataArray[j++] = 255;
-              }
             }
           }
           break;
@@ -1072,9 +1121,6 @@ var JpegImage = (function jpegImage() {
               imageDataArray[j++] = R;
               imageDataArray[j++] = G;
               imageDataArray[j++] = B;
-              if (formatAsRGBA) {
-                imageDataArray[j++] = 255;
-              }
             }
           }
           break;
@@ -1083,31 +1129,6 @@ var JpegImage = (function jpegImage() {
       }
     }
   };
-
-
-  // We cap the amount of memory used by jpeg-js to avoid unexpected OOMs from untrusted content.
-  var totalBytesAllocated = 0;
-  var maxMemoryUsageBytes = 0;
-  function requestMemoryAllocation(increaseAmount = 0) {
-    var totalMemoryImpactBytes = totalBytesAllocated + increaseAmount;
-    if (totalMemoryImpactBytes > maxMemoryUsageBytes) {
-      var exceededAmount = Math.ceil((totalMemoryImpactBytes - maxMemoryUsageBytes) / 1024 / 1024);
-      throw new Error(`maxMemoryUsageInMB limit exceeded by at least ${exceededAmount}MB`);
-    }
-
-    totalBytesAllocated = totalMemoryImpactBytes;
-  }
-
-  constructor.resetMaxMemoryUsage = function (maxMemoryUsageBytes_) {
-    totalBytesAllocated = 0;
-    maxMemoryUsageBytes = maxMemoryUsageBytes_;
-  };
-
-  constructor.getBytesAllocated = function () {
-    return totalBytesAllocated;
-  };
-
-  constructor.requestMemoryAllocation = requestMemoryAllocation;
 
   return constructor;
 })();
@@ -1119,7 +1140,7 @@ if (typeof module !== 'undefined') {
 	window['jpeg-js'].decode = decode;
 }
 
-function decode(jpegData, userOpts = {}) {
+function decodeJpeg(jpegData, userOpts = {}) {
   var defaultOpts = {
     // "undefined" means "Choose whether to transform colors based on the image’s color model."
     colorTransform: undefined,
@@ -1136,13 +1157,11 @@ function decode(jpegData, userOpts = {}) {
   decoder.opts = opts;
   // If this constructor ever supports async decoding this will need to be done differently.
   // Until then, treating as singleton limit is fine.
-  JpegImage.resetMaxMemoryUsage(opts.maxMemoryUsageInMB * 1024 * 1024);
   decoder.parse(arr);
 
-  var channels = (opts.formatAsRGBA) ? 4 : 3;
+  var channels = 3;
   var bytesNeeded = decoder.width * decoder.height * channels;
   try {
-    JpegImage.requestMemoryAllocation(bytesNeeded);
     var image = {
       width: decoder.width,
       height: decoder.height,
@@ -1169,10 +1188,198 @@ function decode(jpegData, userOpts = {}) {
     throw err;
   }
 
-  decoder.copyToImageData(image, opts.formatAsRGBA);
+  decoder.copyToImageData(image);
 
   return image;
 }
 
-export default decode;
-export { decode };
+// ============================================================
+//  三、采样与分层
+// ============================================================
+
+/**
+ * 从四条边统计出背景色（可能不止一种）。
+ * @param {{width:number,height:number,data:Uint8Array}} img RGB 数据
+ * @returns {Array<[number,number,number]>} 前若干种边缘颜色
+ */
+function detectBackground(img, maxColors = 2) {
+  const counts = new Map()
+  const W = img.width
+  const H = img.height
+  const add = (x, y) => {
+    const i = (y * W + x) * 3
+    const key = (img.data[i] << 16) | (img.data[i + 1] << 8) | img.data[i + 2]
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  for (let x = 0; x < W; x++) { add(x, 0); add(x, H - 1) }
+  for (let y = 0; y < H; y++) { add(0, y); add(W - 1, y) }
+
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, maxColors)
+    .map(([key]) => [(key >> 16) & 255, (key >> 8) & 255, key & 255])
+}
+
+/**
+ * 算出背景蒙版。
+ *
+ * 【和旧版的区别 —— 这是解决「抠不干净」的关键】
+ * 旧版：从四条边做洪水填充，只认「跟边缘连得上」的背景。
+ *      于是字母 O 的圆孔、P 的内腔这类被前景包死的区域，
+ *      洪水填充永远走不进去，被当成前景留下。
+ *      容差调到最大也没用 —— 那是连通性问题，不是颜色问题。
+ *
+ * 新版：全图扫描「哪些格子颜色像背景」，再对这些格子做连通域。
+ *      内腔的颜色本身就是背景色，所以它天然就是背景，不需要「走得到」。
+ *
+ * 【为什么不是简单地全图颜色匹配】
+ * 全图匹配会把前景内部颜色像背景的像素也挖掉（人脸上的一块阴影）。
+ * 所以保留连通域：只把「像背景」的格子成片连起来的那些算背景，
+ * 孤立的零星匹配点不算（它们多半是抗锯齿噪点或阴影）。
+ *
+ * 【8 邻域】
+ * 四邻域下，斜向的抗锯齿边缘会把背景和内部隔开 ——
+ * 一个像素宽的斜缝走不过去。成熟软件一律走 8 邻域。
+ *
+ * @param {{width:number,height:number,data:Uint8Array}} img
+ * @param {Array<[number,number,number]>} bgColors detectBackground 的结果
+ * @param {number} tol 颜色容差（曼哈顿距离），越大越宽松
+ * @returns {Uint8Array} 长度 W*H，1 = 背景，0 = 人物
+ */
+function backgroundMask(img, bgColors, tol = 40) {
+  const W = img.width
+  const H = img.height
+  const mask = new Uint8Array(W * H)
+  if (!bgColors.length) return mask
+
+  const matches = (i) => {
+    const r = img.data[i]
+    const g = img.data[i + 1]
+    const b = img.data[i + 2]
+    for (const c of bgColors) {
+      if (Math.abs(r - c[0]) + Math.abs(g - c[1]) + Math.abs(b - c[2]) <= tol) return true
+    }
+    return false
+  }
+
+  // 第一遍：全图扫一遍，标出所有「颜色像背景」的格子
+  const like = new Uint8Array(W * H)
+  for (let p = 0; p < W * H; p++) {
+    if (matches(p * 3)) like[p] = 1
+  }
+
+  // 第二遍：对 like 做 8 邻域连通域，成片的才计为背景。
+  // 面积 1 的孤立点不算 —— 那是单像素噪点，抹掉它会把前景打出麻点。
+  const seen = new Uint8Array(W * H)
+  const queue = new Int32Array(W * H)
+  const cells = []
+  const MIN_COMPONENT = 2
+
+  for (let s = 0; s < W * H; s++) {
+    if (!like[s] || seen[s]) continue
+    let head = 0
+    let tail = 0
+    cells.length = 0
+    seen[s] = 1
+    queue[tail++] = s
+    cells.push(s)
+
+    while (head < tail) {
+      const p = queue[head++]
+      const x = p % W
+      const y = (p - x) / W
+      const hasL = x > 0
+      const hasR = x < W - 1
+      const visit = (n) => {
+        if (seen[n] || !like[n]) return
+        seen[n] = 1
+        queue[tail++] = n
+        cells.push(n)
+      }
+      if (hasL) visit(p - 1)
+      if (hasR) visit(p + 1)
+      if (y > 0) {
+        visit(p - W)
+        if (hasL) visit(p - W - 1)
+        if (hasR) visit(p - W + 1)
+      }
+      if (y < H - 1) {
+        visit(p + W)
+        if (hasL) visit(p + W - 1)
+        if (hasR) visit(p + W + 1)
+      }
+    }
+
+    if (cells.length >= MIN_COMPONENT) {
+      for (let k = 0; k < cells.length; k++) mask[cells[k]] = 1
+    }
+  }
+
+  return mask
+}
+
+/**
+ * 按蒙版拆成两张图。
+ *
+ * @returns {{ background: {width,height,data}, foreground: {width,height,data,alpha} }}
+ *   background —— 原图背景部分，其余位置填背景色（保持是张完整的矩形图）
+ *   foreground —— 只有人物，其余位置 alpha = 0
+ */
+function splitLayers(img, mask, fillColor) {
+  const W = img.width
+  const H = img.height
+  const bg = new Uint8Array(W * H * 3)
+  const fg = new Uint8Array(W * H * 3)
+  const alpha = new Uint8Array(W * H)
+    // fillColor 参数现在是历史遗留：背景层不再做任何填充，
+    // 所以它不再参与计算。保留形参只是为了不破坏调用方签名
+    // （index.js 那边还传着 CUBE_PALETTE[fill]）。
+
+    for (let p = 0; p < W * H; p++) {
+      const i = p * 3
+      if (mask[p]) {
+        bg[i] = img.data[i]
+        bg[i + 1] = img.data[i + 1]
+        bg[i + 2] = img.data[i + 2]
+        alpha[p] = 0
+      } else {
+        // 【背景层不做任何填充】
+        // 这里原来写的是 bg[i] = fc[0..2]（fillColor，默认浅白 240,240,234）。
+        // 后果：mask=0 的像素（也就是【前景/人物那一块】）在背景层里
+        // 被刷成了纯白色 —— 一张照片打印出来，人物位置是一个白块，
+        // 镂空的洞也全变成白方块。这正是"镂空被识别成纯白"的来源。
+        //
+        // 正确的语义（和 client/index.js 的 splitToTwoCanvases 一致）：
+        //   背景层 = 整张原图，一个像素都不改
+        //   前景层 = 只有非背景的部分，其余透明
+        // 两层叠起来从正面看是完整的画，人物浮在前面有厚度。
+        bg[i] = img.data[i]
+        bg[i + 1] = img.data[i + 1]
+        bg[i + 2] = img.data[i + 2]
+        fg[i] = img.data[i]
+        fg[i + 1] = img.data[i + 1]
+        fg[i + 2] = img.data[i + 2]
+        alpha[p] = 255
+      }
+    }
+
+  return {
+    background: { width: W, height: H, data: bg },
+    foreground: { width: W, height: H, data: fg, alpha },
+  }
+}
+
+// ============================================================
+//  导出
+// ============================================================
+
+export {
+  decodePng,
+  decodeJpeg,
+  sampleToGrid,
+  detectBackground,
+  backgroundMask,
+  splitLayers,
+}
+
+export default decodeJpeg

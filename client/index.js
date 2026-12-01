@@ -1,4 +1,4 @@
-window.__ModuleLoader__.load({
+﻿window.__ModuleLoader__.load({
   id: "dsh-weather-sandbox",
   factory: (require) => {
     var module = { exports: {} };
@@ -6,10 +6,28 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 
     const PLUGIN = "dsh-weather-sandbox";
+
+    // ══════════════════════════════════════════════════════════════════
+    //  快速导航
+    //
+    //  这个文件有 12000 行，混了很多互不相干的系统。按下面找，别通读。
+    //
+    //  改游戏
+    //    client/index.js 里搜「游戏模块」，
+    //    区块一 = AI 接口（applyGame：state/runBot/botSummary…）
+    //    区块二 = UI 挂载（makeBomberman）
+    //    游戏本体、策略、采样器、文档 → static/games/
+    //    入口索引 → static/games/AI-PLAYING-GUIDE.md
+    //
+    //  改天气/海洋 → static/ocean-engine.js
+    //  改方块世界 → static/voxel-terrain.js + voxel/
+    //  改服务端工具 → index.js（插件根目录）
+    // ══════════════════════════════════════════════════════════════════
+
     // 版本号同时是引擎脚本的缓存键（ocean-engine.js?v=VERSION）。
     // 每次改 static/ocean-engine.js 都必须把这里加一，否则浏览器会拿旧引擎，
     // 表现为「改了代码但页面没变化」——闪电不闪、隐藏模式不生效都是这个原因。
-    const VERSION = "1.292.0";
+    const VERSION = "1.326.0";
     const ASSET_BASE = "/dsh-weather-sandbox/";
     const STORE_KEY = "dsh-weather-sandbox/v1";
 
@@ -668,17 +686,98 @@ window.__ModuleLoader__.load({
       return `
 body .dshDesktopFrame,
 body .dshDesktopSidebarSurface,
-body .dshDesktopConversationSurface,
 body .dshDesktopDetailsSurface,
 body .dshDesktopMacCaptionRow,
 body .dshDesktopWindowsCaptionRow,
 body [data-slot="sidebar"],
-body [data-slot="main.conversation"],
-body [data-slot="main"],
 body [data-rightbar-col],
 body [data-shell-bottom],
 body [data-shell-overlay] {
   display: none !important;
+}
+
+/* ── 输入区例外 ──────────────────────────────────────────────────────
+   留着的是「输入框 + 下面的缓存命中/轮/步」那一整座座位，不另画一个。
+   原始输入框带语音按钮，自己仿一个等于把它们全丢掉。
+
+   记录一次实测教训：第一版只放行了 main → main.conversation → 座位这条链，
+   结果输入框没出来。原因是 .dshDesktopConversationSurface 仍然藏着 ——
+   它是 main 的祖先，祖先 display:none 时后代放行再多也没用。
+   所以真正的做法是：祖先层不再隐藏，而是把它钉到屏幕底部、只露底下一条。
+
+   选择器只用宿主稳定的挂载标记（data-slot / data-composer-seat / class 前缀），
+   不用 .an3WzG_xxx 那种构建哈希类名 —— 哈希会随宿主版本变，变了就是
+   「壁纸模式下输入框凭空消失」，而且不报错。
+   ────────────────────────────────────────────────────────────────── */
+
+/* 1. main 与它下面每一层：放行，但只让座位的盒子撑开。
+   实测的祖先链只有 data-slot 和会话结构，没有 .dshDesktopConversationSurface，
+   所以这里不依赖任何宿主外壳类名。 */
+body [data-slot="main"] { display: block !important; height: auto !important; background: transparent !important; }
+body [data-slot="main.conversation"] { display: block !important; height: auto !important; background: transparent !important; }
+body [data-slot="main.conversation"] > div { display: flex !important; flex-direction: column; height: auto !important; background: transparent !important; }
+body [data-composer-seat] { display: flex !important; flex-direction: column; height: auto !important; pointer-events: auto; }
+
+/* 2. 只隐藏消息列表本体和顶栏。
+   注意：conversation.hero.frame 与 data-conversation-scroll 是输入区座位的
+   祖先层，不能按掉 —— 实测座位就在 scrollBody 里面。 */
+body [data-slot="main"] [data-slot="conversation.header"],
+body [data-slot="main"] [data-slot="conversation.view"],
+body [data-slot="main"] [data-width-handle] {
+  display: none !important;
+}
+body [data-slot="main"] [data-slot="conversation.hero.frame"],
+body [data-slot="main"] [data-conversation-scroll],
+body [data-slot="main"] .an3WzG_body,
+body [data-slot="main"] .an3WzG_root,
+body [data-slot="main"] .Zuoq9q_layer {
+  display: flex !important;
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+
+/* 3. 整块会话铺满屏幕，输入区座位贴底、水平居中。
+   main 全屏是为了有完整宽度可用；贴底由 justify-content:flex-end 决定，
+   水平居中由 align-items:center 决定 —— 两个方向分开控制。 */
+body [data-slot="root"] { display: contents !important; }
+body [data-slot="main"] {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147480050 !important;
+  pointer-events: none;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+}
+body [data-slot="main.conversation"] {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+  width: 100% !important;
+  max-height: 46vh;
+  pointer-events: none;
+}
+body [data-slot="main"] [data-slot="conversation.hero.frame"],
+body [data-slot="main"] [data-conversation-scroll] {
+  justify-content: flex-end !important;
+  align-items: center !important;
+  width: 100% !important;
+}
+
+/* 4. 输入区本体：毛玻璃底，和插件面板一个调子 */
+body [data-composer-seat] > [data-slot="conversation.composer"] {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3, #fff) 88%, transparent) !important;
+  border: 1px solid #d9a93c55;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  /* 浮在底部中间，四角都要圆，并留出离底边的距离 */
+  border-radius: 16px;
+  margin: 0 10px 26px;
+  pointer-events: auto;
+  box-shadow: 0 10px 34px #00000044;
 }
 `;
     }
@@ -957,7 +1056,9 @@ body[data-ds-dark-theme] @@PN@@ .oss-section-title { color: #e8b64a; }
    FAB(bottom:14) → 四格框 → (展开的)滑块长条
    用 column-reverse 让 DOM 顺序保持「标题在前」，视觉上却是往上堆。 */
 @@PN@@ .oss-modes4 {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 1mm;
+      /* 五个按钮：两行是 3+2。用 minmax 让最后一格不满也不拉伸，
+     视觉上第二行只占两格宽度，和第一行左对齐。 */
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1mm;
   margin-top: 6px;
 }
 @@PN@@ .oss-mode-btn {
@@ -987,6 +1088,51 @@ body[data-ds-dark-theme] @@PN@@ .oss-mode-btn[aria-pressed="true"] {
 /* 展开型按钮（其他地形 / 调试模式）激活态 */
 @@PN@@ .oss-mode-btn[aria-expanded="true"] { border-color: #c9922a; color: #c9922a; }
 @@PN@@ .oss-mode-btn .oss-caret { margin-left: auto; font-size: 9px; opacity: .7; }
+
+/* ============ 统一黄框按钮（浮层用） ============
+   创世 / 开始建造 / 图片 / 展示大陆 / 展示建筑 / 固化 / 拆除 / 重置 / 仓库 /
+   说明书 / 攻略 —— 全部用这一个 class：透明底 + 黄框 + 黄字。
+
+   为什么不复用 .oss-mode-btn：那套带主题变量（深色模式下是实底），
+   而这一批浮在世界画面上，必须自带底色和字色，不能吃宿主主题，
+   否则在深色界面上会变成「深底深字」，看不见。
+
+   透明底 = 不挡背后的 3D 画面，这是用户明确要的。
+
+   【为什么这里不带 @@PN@@ 前缀】
+   这段 CSS 会被 replace(/@@PN@@/g, "#主面板ID") 处理，带上前缀就变成
+   "#主面板ID .oss-hud-btn" —— 只匹配主面板内部的元素。
+   但这批按钮全挂在 document.body 上（浮在世界画面上），根本不在主面板里，
+   结果就是样式一条都不生效：「按钮没变色」。
+   所以这里用无前缀的全局选择器 .oss-hud-btn。 */
+.oss-hud-btn {
+  height: 30px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .4px;
+  white-space: nowrap;
+  background: rgba(20, 24, 32, .42);
+  border: 1px solid rgba(201, 146, 42, .75);
+  color: #e8b64a;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  transition: background .15s, border-color .15s, color .15s;
+}
+.oss-hud-btn:hover {
+  background: rgba(217, 169, 50, .18);
+  border-color: #e0b350;
+  color: #f2d894;
+}
+/* 主按钮 / 已开启：实心金，和 .oss-mode-btn[aria-pressed=true] 同一套渐变 */
+.oss-hud-btn.oss-primary,
+.oss-hud-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, #f0c14b, #d9a132);
+  color: #2a1c00; border-color: #b8860b;
+  box-shadow: 0 0 0 1px #b8860b55, inset 0 1px 0 #ffe9a8;
+}
+.oss-hud-btn.oss-primary:hover,
+.oss-hud-btn[aria-pressed="true"]:hover {
+  background: linear-gradient(180deg, #f7ce66, #e0aa3c);
+  color: #2a1c00;
+}
 
 /* ============ 左侧子面板：其他地形 ============ */
 /* 【为什么它需要单独一份样式】
@@ -2504,7 +2650,7 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         "启用海洋与玻璃", "波浪大小", "天体位置", "自动昼夜", "时间流逝",
         "显示海面",
         "玻璃不透明度", "温度", "湿度", "雾量",
-        "壁纸与交互", "纯自演化", "< 0°C 下雪 · > 0°C 下雨", "未饱和", "还差", "雨", "雪", "已饱和",
+        "交互模式", "纯自演化", "< 0°C 下雪 · > 0°C 下雨", "未饱和", "还差", "雨", "雪", "已饱和",
         "闪电", "闪电频率", "闪电数量",
         "闪电只在雨里出现",
         "v", "恢复默认", "设为默认",
@@ -2518,7 +2664,7 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         "Ocean and glass", "Sea state", "Celestial position", "Automatic day cycle", "Time flow",
         "Show sea",
         "Glass opacity", "Temperature", "Humidity", "Fog",
-        "Wallpaper & play", "Auto evolve", "< 0°C snow · > 0°C rain", "Not saturated", "need", "Rain", "Snow", "Saturated",
+        "Interaction mode", "Auto evolve", "< 0°C snow · > 0°C rain", "Not saturated", "need", "Rain", "Snow", "Saturated",
         "Lightning", "Strike rate", "Bolts per strike",
         "Lightning only appears in rain",
         "v", "Reset to saved", "Set as default",
@@ -2778,6 +2924,11 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
     function createPetScheduler(pet, win, onDream) {
       const NEAR_Z = 4.8;
       const CLIP_SEC = 10.04;
+      // 玩游戏时的落点与走过去的时长。
+      // GAME_Z 是「离相机的米数」：越小越近、越靠画面下方。
+      // 3.0 时脚会被画面底边切掉，退到 3.8 —— 大约半个身位，鱼整体上移一点就露出来了。
+      const GAME_Z = 3.8;
+      const GAME_WALK_SEC = 4;
       // 一次位移最多走多远（米）。原来远档能一下跳到 26~41 米，等于瞬移，
       // 落点太稀。现在每段走路只走一小步，落点密、看得见它在草地上挪。
       const STEP_MAX = 7;
@@ -2837,6 +2988,8 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
       let sleepByUser = false;
       // 睡着期间屏蔽天气反应。见 reactWeather() 里那条 clearTimeout 的说明。
       let sleeping = false;
+      // 正在玩游戏：鱼被钉在画面下方背对镜头，天气反应和队列都不打扰它。
+      let gameWatching = false;
 
       // 环境事件的冷却
       const lastTrigger = { rain: 0, thunder: 0, clear: 0, cold: 0, hot: 0 };
@@ -3039,7 +3192,10 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         // 这一条是「睡了没几秒就醒」的根因：reactWeather 每 660ms 跑一次，
         // 一旦触发就 clearTimeout(queueTimer) —— 而睡眠计时正是挂在 queueTimer 上，
         // 于是天一变它就被叫醒，3~5 分钟的睡眠变成几秒。
-        if (sleeping) return;
+        // 睡着、正在玩游戏：都不搭理天气。
+        // 游戏这条和睡觉同理：reactWeather 会 clearTimeout(queueTimer) 抢队列，
+        // 不挡住的话，天一变鱼就走了 —— 它明明该盯着棋盘。
+        if (sleeping || gameWatching) return;
         const s = sampleWeather();
         if (!s) return;
         const t = now();
@@ -3086,6 +3242,50 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
           const ms = rand(30, 60) * 1000;
           queueTimer = setTimeout(() => { if (!disposed) next(); }, ms);
           busy = true;
+          return true;
+        },
+        // 开始玩游戏：走到画面下方中间，转身背对镜头，然后彻底不动。
+        // 为什么是「背对」而不是「面朝」：面朝像是站在那儿等你按按钮；
+        // 背对才像「它已经专心对着屏幕了」，你就是从背后路过的那个人。
+        // 和看风景的区别在于：这个没有自动回队列的定时器 —— 游戏不关，
+        // 它就一直坐在那儿，直到 stopGame 把它叫回来。
+        playGame() {
+          if (disposed) return false;
+          clearTimeout(queueTimer);
+          gameWatching = true;
+          sleeping = false;
+          // 落点：画面下方、横向居中偏左一点，让出中间给棋盘
+          pet.moveTo(-1.2, GAME_Z, GAME_WALK_SEC);
+          pet.face(-1);
+          // 先走一段（带位移），再转身定住
+          pet.play("漂浮踏步", () => {
+            if (disposed || !gameWatching) return;
+            pet.play("背对看风景", () => {
+              if (disposed || !gameWatching) return;
+              pet.play("待机呼吸休闲", null, { hold: true });
+            }, { hold: true });
+          });
+          const ms = GAME_WALK_SEC * 1000;
+          queueTimer = setTimeout(() => {
+            if (disposed || !gameWatching) return;
+            pet.play("背对看风景", () => {
+              if (disposed || !gameWatching) return;
+              pet.play("待机呼吸休闲", null, { hold: true });
+            }, { hold: true });
+          }, ms);
+          busy = true;
+          return true;
+        },
+        // 游戏关了：转回来，继续过自己的日子。
+        stopGame() {
+          if (disposed || !gameWatching) return false;
+          gameWatching = false;
+          clearTimeout(queueTimer);
+          sleeping = false;
+          facing = -facing;                 // 转身
+          pet.face(facing);
+          pet.play("东张西望", () => { if (!disposed) next(); });
+          busy = false;
           return true;
         },
         // 玩家点了鱼本身（壁纸模式下）：播一个随机的「点击回应」，播完回队列。
@@ -3222,6 +3422,10 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
       }
 
       let immersive = false;
+      // 裸全屏（「开始建造」走的这条路）：比壁纸模式藏得更彻底。
+      // 壁纸模式的 immersiveCss 故意保留输入框那一座座位（见那里的注释），
+      // 那是给「壁纸与交互」配的 —— 建造时留着它只会挡画面。
+      let immersiveBare = false;
       let glassSaved = null;
       let oceanState = "pending";
       const glass = doc.createElement("style");
@@ -3229,7 +3433,17 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
       (doc.head || doc.documentElement).appendChild(glass);
 
       function paintGlass(value) {
-        glass.textContent = glassCss(value) + immersiveCss(immersive);
+        // 裸全屏时追加一条：把输入框那一整座座位也藏掉。
+        // 壁纸模式保留它（用户要边看边跟 AI 说话），建造模式不要 ——
+        // 建造时画面上只该有世界本身。
+        const bareCss = immersiveBare ? `
+  body [data-composer-seat],
+  body [data-slot="main"] [data-slot="conversation.hero.frame"],
+  body [data-slot="main"] [data-conversation-scroll] {
+    display: none !important;
+  }
+` : "";
+        glass.textContent = glassCss(value) + immersiveCss(immersive) + bareCss;
         const targets = [doc.documentElement, doc.body].filter(Boolean);
         if (glassSaved === null) {
           glassSaved = targets.map((element) => ({
@@ -3251,8 +3465,26 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
       // 没有这个按钮，用户进去就出不来 —— 快捷键不能作为唯一出口。
       let restoreBtn = null;
       let dpadHint = null;      // 「回到界面」左边的方向键提示
-      function setImmersive(next) {
+      let mindBtn = null;       // 「开启灵智」，排在方向键提示左边
+      let gameBtn = null;       // 「游戏」，排在开启灵智左边
+      let voiceBtn = null;      // 「音色」，排在游戏左边
+      let profileBtn = null;    // 「画像」，排在音色左边
+      // 音色常量放在这里而不是后面：setImmersive 建按钮时就要读它们，
+      // 声明在后面会撞 TDZ（const 不像 function 那样提升）。
+      const QORA_VOICE_KEY = "dsh-weather-sandbox/qoraVoice";
+      const QORA_VOICES = ["F2", "M2", "M3"];
+      // 画像的存储键。声明在这里（而不是面板那边）是因为开启灵智的
+      // mindProfileNote() 要用它，那边在文件更靠前的位置 —— 晚声明会撞 TDZ。
+      const PROFILE_KEY = "dsh-weather-sandbox/profile";
+      // bare = true：只进全屏，不建那一组附带按钮（回到界面 / 方向键 /
+      // 灵智 / 游戏 / 语音 / 画像）。「看世界」走这条路 —— 它只要全屏本身。
+      //
+      // 为什么需要：那组按钮是给「壁纸与交互」模式配的，属于另一条路线。
+      // 「看世界」只是想安静地看方块，附带六个按钮反而挡画面。
+      function setImmersive(next, bare) {
         immersive = !!next;
+        // 裸全屏标志必须在 paintGlass 之前设好 —— 由它决定要不要藏输入框
+        immersiveBare = immersive && !!bare;
         // 【退出沉浸 ≠ 退出方块大陆】（本轮改动）
         // 原来这里是「退出沉浸就自动取消勾选方块大陆」，理由是
         // 「回到有对话框的界面鼠标就转不动世界了，方块层只剩一张背景图」。
@@ -3263,7 +3495,15 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         // 所以现在退出沉浸只把界面还回来，方块世界原地保留。
         // 真要关方块大陆，用户自己去取消那个勾选框 —— 那是显式操作。
         paintGlass(readSettings().glass);
-        if (immersive) {
+        if (immersive && bare) {
+          // 裸全屏：一个附带按钮都不建，已有的也一并收掉
+          for (const b of [restoreBtn, dpadHint, mindBtn, gameBtn, voiceBtn, profileBtn]) {
+            try { if (b) b.remove() } catch (error) { /* 已移除 */ }
+          }
+          restoreBtn = null; dpadHint = null; mindBtn = null;
+          gameBtn = null; voiceBtn = null; profileBtn = null;
+          try { setGameMenu(false) } catch (error) { /* 没这个菜单 */ }
+        } else if (immersive) {
           if (!restoreBtn) {
             restoreBtn = doc.createElement("button");
             restoreBtn.type = "button";
@@ -3329,10 +3569,113 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
             });
             doc.body.appendChild(dpadHint);
           }
+          // 「开启灵智」并进右下角这一排，排在方向键提示左边。
+          // 放在这里而不是面板里：灵智是「在世界里发生的事」，面板是调参的地方。
+          if (!mindBtn) {
+            mindBtn = doc.createElement("button");
+            mindBtn.type = "button";
+            mindBtn.textContent = "开启灵智";
+            mindBtn.title = "新开一个对话，让它能想事、能跟你说话（推荐用极简预设，聊得久）";
+            mindBtn.style.cssText = [
+              "position:fixed", "right:186px", "bottom:14px", "z-index:2147480099",
+              "height:30px", "padding:0 12px", "border-radius:999px",
+              "display:inline-flex", "align-items:center", "justify-content:center", "cursor:pointer",
+              "font:inherit", "font-size:11.5px", "font-weight:600", "letter-spacing:.3px", "white-space:nowrap",
+              "background:color-mix(in srgb, var(--dsw-alias-bg-layer-3, #fff) 82%, transparent)",
+              "border:1px solid #d9a93c99", "color:#c9922a",
+              "backdrop-filter:blur(10px)", "-webkit-backdrop-filter:blur(10px)",
+              "box-shadow:0 2px 12px #00000033, 0 0 0 1px #d9a93c22",
+              "transition:opacity 160ms ease, transform 160ms ease, color 160ms ease",
+            ].join(";");
+            mindBtn.addEventListener("click", () => { onMind(); });
+            doc.body.appendChild(mindBtn);
+          }
+          // 「游戏」排在开启灵智左边。点它只弹一个很小的目录（往上偏左），
+          // 目录里再点游戏，才出画面 —— 两层，不一次端上来一个大窗。
+          if (!gameBtn) {
+            gameBtn = doc.createElement("button");
+            gameBtn.type = "button";
+            gameBtn.textContent = "🎮 游戏";
+            gameBtn.title = "选一个游戏，和它一起玩";
+            gameBtn.style.cssText = [
+              "position:fixed", "right:266px", "bottom:14px", "z-index:2147480099",
+              "height:30px", "padding:0 12px", "border-radius:999px",
+              "display:inline-flex", "align-items:center", "justify-content:center", "cursor:pointer",
+              "font:inherit", "font-size:11.5px", "font-weight:600", "letter-spacing:.3px", "white-space:nowrap",
+              "background:color-mix(in srgb, var(--dsw-alias-bg-layer-3, #fff) 82%, transparent)",
+              "border:1px solid #d9a93c99", "color:#c9922a",
+              "backdrop-filter:blur(10px)", "-webkit-backdrop-filter:blur(10px)",
+              "box-shadow:0 2px 12px #00000033, 0 0 0 1px #d9a93c22",
+              "transition:opacity 160ms ease, transform 160ms ease, color 160ms ease",
+            ].join(";");
+            gameBtn.addEventListener("click", () => { setGameMenu(!gameMenuOpen); });
+            doc.body.appendChild(gameBtn);
+          }
+          // 「音色」排在游戏左边。点一次轮换一个音色，并且立刻念一句样音 ——
+          // 那句样音同时干两件事：让你听到效果，以及解开浏览器的自动播放限制
+          // （用户手势之后才允许出声，一旦点过，后面鱼说话就不会被拦）。
+          if (!voiceBtn) {
+            voiceBtn = doc.createElement("button");
+            voiceBtn.type = "button";
+            voiceBtn.style.cssText = [
+              "position:fixed", "right:340px", "bottom:14px", "z-index:2147480099",
+              "height:30px", "padding:0 12px", "border-radius:999px",
+              "display:inline-flex", "align-items:center", "justify-content:center", "cursor:pointer",
+              "font:inherit", "font-size:11.5px", "font-weight:600", "letter-spacing:.3px", "white-space:nowrap",
+              "background:color-mix(in srgb, var(--dsw-alias-bg-layer-3, #fff) 82%, transparent)",
+              "border:1px solid #d9a93c99", "color:#c9922a",
+              "backdrop-filter:blur(10px)", "-webkit-backdrop-filter:blur(10px)",
+              "box-shadow:0 2px 12px #00000033, 0 0 0 1px #d9a93c22",
+              "transition:opacity 160ms ease, transform 160ms ease, color 160ms ease",
+            ].join(";");
+            const label = () => {
+              const now = (typeof getQoraVoice === "function") ? getQoraVoice() : "M3";
+              const names = { F2: "女声", M2: "男声", M3: "少年" };
+              voiceBtn.textContent = "🔊 " + (names[now] || now);
+              voiceBtn.title = "点一下换音色并试听（F2 女声 / M2 男声 / M3 少年）";
+            };
+            label();
+            voiceBtn.addEventListener("click", () => {
+              const order = ["M3", "F2", "M2"];
+              const now = getQoraVoice();
+              const next = order[(order.indexOf(now) + 1) % order.length];
+              setQoraVoice(next);
+              label();
+              // 试听：一句最能听出音色差别的话
+              try { speakText("哎你听我说话，这声儿行不行？"); } catch (error) { /* 没声音就算了 */ }
+            });
+            doc.body.appendChild(voiceBtn);
+          }
+          // 「画像」：你写一句话，告诉它你希望它怎么对你说话、或者它该是什么人。
+          // 内容存 localStorage（只有你能写），下次开启灵智时随消息一起交给它。
+          if (!profileBtn) {
+            profileBtn = doc.createElement("button");
+            profileBtn.type = "button";
+            profileBtn.textContent = "🎭 画像";
+            profileBtn.title = "写一句：你希望它怎么对你说话，或者它该是什么性格";
+            profileBtn.style.cssText = [
+              "position:fixed", "right:414px", "bottom:14px", "z-index:2147480099",
+              "height:30px", "padding:0 12px", "border-radius:999px",
+              "display:inline-flex", "align-items:center", "justify-content:center", "cursor:pointer",
+              "font:inherit", "font-size:11.5px", "font-weight:600", "letter-spacing:.3px", "white-space:nowrap",
+              "background:color-mix(in srgb, var(--dsw-alias-bg-layer-3, #fff) 82%, transparent)",
+              "border:1px solid #d9a93c99", "color:#c9922a",
+              "backdrop-filter:blur(10px)", "-webkit-backdrop-filter:blur(10px)",
+              "box-shadow:0 2px 12px #00000033, 0 0 0 1px #d9a93c22",
+              "transition:opacity 160ms ease, transform 160ms ease, color 160ms ease",
+            ].join(";");
+            profileBtn.addEventListener("click", () => { openProfilePanel(); });
+            doc.body.appendChild(profileBtn);
+          }
         } else if (restoreBtn) {
           restoreBtn.remove();
           restoreBtn = null;
           if (dpadHint) { dpadHint.remove(); dpadHint = null; }
+          if (mindBtn) { mindBtn.remove(); mindBtn = null; }
+          if (gameBtn) { gameBtn.remove(); gameBtn = null; }
+          if (voiceBtn) { voiceBtn.remove(); voiceBtn = null; }
+          if (profileBtn) { profileBtn.remove(); profileBtn = null; }
+          setGameMenu(false);
         }
         // 方块大陆的动作按钮：进了世界就出，离开世界就收。
         // 它们属于「在世界里操作」，所以不在面板里，直接浮在画面右下角。
@@ -3365,8 +3708,6 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
       //   玩家进了方块大陆，界面全让开了，按钮应该跟着世界一起出现，
       //   放在右下角和「回到界面」并排 —— 那里本来就是世界的控制区。
       let voxelHud = null
-      let voxelHudCollect = null
-      let voxelHudPlace = null
       let voxelHudStat = null
       let voxelHudDemolish = null
 
@@ -3395,17 +3736,9 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
           b.type = "button"
           b.textContent = label
           b.title = title || label
-          b.style.cssText = [
-            "height:30px", "padding:0 12px", "border-radius:999px",
-            "display:inline-flex", "align-items:center", "justify-content:center", "cursor:pointer",
-            "font:inherit", "font-size:11.5px", "font-weight:600", "letter-spacing:.3px", "white-space:nowrap",
-            "background:color-mix(in srgb, var(--dsw-alias-bg-layer-3, #fff) 82%, transparent)",
-            "border:1px solid #ffffff66", "color:inherit",
-            "backdrop-filter:blur(10px)", "-webkit-backdrop-filter:blur(10px)",
-            "box-shadow:0 2px 12px #00000044",
-          ].join(";")
-          b.addEventListener("mouseenter", () => { b.style.filter = "brightness(1.15)" })
-          b.addEventListener("mouseleave", () => { b.style.filter = "" })
+          // 统一黄框：样式全在 .oss-hud-btn 里，这里不写内联颜色，
+          // 免得以后再改配色要逐处找。
+          b.className = "oss-hud-btn"
           return b
         }
 
@@ -3433,8 +3766,6 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         doc.body.appendChild(host)
 
         voxelHud = host
-        voxelHudCollect = collect
-        voxelHudPlace = place
         voxelHudStat = stat
         voxelHudDemolish = demolish
       }
@@ -3597,7 +3928,16 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
           const vp = win.__voxelPass
           if (!vp || typeof vp.demolishAll !== "function") return
           const s = vp.stats ? vp.stats() : null
-          if (!s || !s.total) return
+          // 【空世界也照样执行，不再静默 return】
+          // 按钮现在已经永不置灰，点了就该给个明确回应，
+          // 而不是什么也不发生（那才是真的"按不动"）。
+          //
+          // 注意判据是 s.total > 0 才算"有东西"：
+          // 一个方块也是方块，不能因为数量少就当成空。
+          if (!s || !s.total) {
+            if (typeof toast === "function") toast("世界是空的，没有可拆的方块")
+            return
+          }
           // demolishAll 现在返回 { count, saved } —— 每栋建筑会先存成图纸再拆
           const r = vp.demolishAll()
           refreshVoxelHud()
@@ -3609,28 +3949,6 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
               : "拆除 " + cnt + " 块，已收进仓库")
           }
         } catch (error) { console.warn("[Open Sea Shelter] demolish failed", error) }
-      }
-
-      function onVoxelCollect() {
-        try {
-          const vp = win.__voxelPass
-          if (!vp || typeof vp.collectBuilding !== "function") return
-          const s = vp.stats ? vp.stats() : null
-          if (!s || !s.total) return
-          vp.collectBuilding("testbox", "测试体")
-          refreshVoxelHud()
-        } catch (error) { console.warn("[Open Sea Shelter] collect failed", error) }
-      }
-
-      function onVoxelPlace() {
-        try {
-          const vp = win.__voxelPass
-          if (!vp || typeof vp.listBlueprints !== "function") return
-          const list = vp.listBlueprints()
-          if (!list.length) return
-          vp.placeBlueprint(list[0].name)
-          refreshVoxelHud()
-        } catch (error) { console.warn("[Open Sea Shelter] place failed", error) }
       }
 
       // 刷新动作条的可见性和文字。
@@ -3651,27 +3969,33 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         if (!voxelHudStat) return
         try {
           const vp = win.__voxelPass
-          if (!vp) { voxelHudStat.style.display = "none"; return }
-          const s = vp.stats ? vp.stats() : null
-          const list = vp.listBlueprints ? vp.listBlueprints() : []
-          const wh = vp.warehouse ? vp.warehouse() : []
-          const parts = []
-          if (s && s.total) parts.push("世界 " + s.total + " 块")
-          // 仓库统计：只显示有存货的材质
-          const stocked = wh.filter((w) => w.count > 0)
-          if (stocked.length) {
-            parts.push("仓库 " + stocked.map((w) => w.name + "×" + w.count).join(" "))
-          }
-          if (list.length) parts.push("蓝图 " + list.length)
-          // 撤销栈深度：让玩家知道「右键还能退几步」
-          const depth = typeof vp.undoDepth === "function" ? vp.undoDepth() : 0
-          if (depth > 0) parts.push("可撤销 " + depth + " 步")
-          const text = parts.join(" · ")
-          voxelHudStat.textContent = text
-          voxelHudStat.style.display = text ? "block" : "none"
-          if (voxelHudCollect) voxelHudCollect.disabled = !(s && s.total)
-          if (voxelHudPlace) voxelHudPlace.disabled = list.length === 0
-          if (voxelHudDemolish) voxelHudDemolish.disabled = !(s && s.total)
+          if (!vp) return
+          // 【状态条整条不显示】
+          // 用户明确要求：仓库按钮上面那行字（世界 N 块 · 仓库 …）没价值，全去掉。
+          // 想看数量点「仓库」按钮，那里有完整的砖头/图纸/宏三个列表。
+          //
+          // 注意：这段只控制状态文字的显示，不碰按钮的可用性 ——
+          // 下面的拆除按钮解禁和仓库刷新必须继续执行。
+          voxelHudStat.style.display = "none"
+          // 【拆除按钮永不置灰】
+          // 用户的要求：世界是空的也该能点。点下去没东西可拆，
+          // onVoxelDemolish 里会自己判断并提示，不需要在这里提前禁掉。
+          //
+          // 之前这里是 !(s && s.total) —— 世界没方块就灰掉。
+          // 但那个判断从来没生效过（上面那个 buildVoxelHud 崩溃导致
+          // voxelHudDemolish 一直是 null），所以用户一直以为它能点。
+          // 修好崩溃之后判断才第一次跑，反而把按钮灰掉了。
+          // 按用户的意思：去掉禁用。一个方块也没有也让你点。
+          if (voxelHudDemolish) voxelHudDemolish.disabled = false
+          // 【仓库面板跟着刷】
+          // 拆除/固化都会往图纸仓库里加东西，但 renderWarehouses 以前
+          // 只在「面板内部操作」和「点仓库按钮打开」时才被调用。
+          // 结果：拆除后图纸确实存进去了，但面板还显示旧内容，
+          // 用户以为没存上，非要点一下仓库按钮才刷新 —— 现在这里补上。
+          //
+          // renderWarehouses 内部有 if (!whPanel) return，
+          // 面板没建过就是空操作，不会白造一个出来。
+          renderWarehouses()
         } catch (error) { /* 忽略 */ }
       }
       // ============================================================
@@ -3750,7 +4074,10 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         // 全部铺开要 24×34 ≈ 816 像素宽，在 1080p 上几乎占满屏幕下沿，
         // 而且压住了世界。前 6 个是魔方六色，最常用；
         // 剩下的收进一个「更多」展开，需要时再打开。
-        const HOTBAR_SHOWN = 6
+        // 默认只摆一个颜色块，其余全收起来。
+        // 24 个色块一字排开太占地方，而绝大多数时候用的就是手上那一块。
+        // 想换色点「›」展开（展开/收起按钮本来就有，这里只是把默认值改成 1）。
+        const HOTBAR_SHOWN = 1
         let matExpanded = false
         const matSpacer = []   // 第 7 个以后，展开时才插进 DOM
 
@@ -3892,16 +4219,33 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         try { if (readSettings().voxelVisible !== true) return false } catch (error) { return false }
         if (!e) return false
         if (e.target && e.target.closest && e.target.closest(
-          "button, input, .oss-panel, .oss-subpanel, #" + IDS.pane + "-hotbar, #" + IDS.pane + "-voxel-hud"
+          "button, input, .oss-panel, .oss-subpanel, .oss-game, .oss-gamemenu, #" + IDS.pane + "-hotbar, #" + IDS.pane + "-voxel-hud"
         )) return false
+        // 游戏开着时一律不建造：玩家在棋盘上拖，不该顺手盖一栋楼。
+        // 用 globalThis 上的标记而不是闭包里的 gameOpen：canBuild 定义在游戏窗之前，
+        // 直接引用会在初始化完成前撞上 TDZ（那不是「false」，是抛错）。
+        if (win.__ossGameOpen === true) return false
         return true
       }
 
       // 夹到合法材质范围。越界时按白玉处理并提醒一次。
       function safeMat(m) {
         const v = Number(m)
-        if (!Number.isInteger(v) || v < 0 || v > 11) {
-          toast("材质无效，已用白玉代替")
+        // 【上限曾经写成 11，这是错的】
+        // 调色板有 24 个材质（0..23）。写成 >11 之后，材质 12~23
+        // （深蓝/深绿/棕/灰/黑/粉/青/紫/橄榄/肤色）全被判成"无效"，
+        // 于是统统退回 0（红）—— 用户看到的就是"点什么都是红方块"。
+        // 真正的边界由引擎的 MATERIALS 长度决定，这里跟它对齐。
+        let max = 23
+        try {
+          const vp = win.__voxelPass
+          if (vp && typeof vp.materials === "function") {
+            const mats = vp.materials()
+            if (mats && mats.length) max = mats.length - 1
+          }
+        } catch (error) { /* 引擎没起来就用 23 */ }
+        if (!Number.isInteger(v) || v < 0 || v > max) {
+          toast("材质无效，已用红色代替")
           return 0
         }
         return v
@@ -4424,6 +4768,63 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
       }
       doc.addEventListener("keydown", onUndoKey)
 
+      // ---- 方块世界的快捷键 ----
+      // 单键、不需要鼠标配合，打字时自动让位（target 是输入框就跳过）。
+      // 全部在「沉浸模式 + 方块大陆可见」时才生效，不影响在别处打字。
+      const onVoxelHotkey = (e) => {
+        if (!immersive) return
+        try { if (readSettings().voxelVisible !== true) return } catch (error) { return }
+        if (e.target && e.target.closest && e.target.closest("input, textarea, [contenteditable='true']")) return
+        if (e.ctrlKey || e.metaKey || e.altKey) return
+        const vp = win.__voxelPass
+        if (!vp) return
+        const k = e.key
+
+        // G 显示/隐藏地基，B 显示/隐藏建筑
+        if (k === "g" || k === "G") {
+          e.preventDefault()
+          const parts = vp.getParts ? vp.getParts() : null
+          if (!parts) return
+          vp.setPart("plate", !parts.showPlate)
+          paintVoxelToggles()
+          return
+        }
+        if (k === "b" || k === "B") {
+          e.preventDefault()
+          const parts = vp.getParts ? vp.getParts() : null
+          if (!parts) return
+          vp.setPart("build", !parts.showBuild)
+          paintVoxelToggles()
+          return
+        }
+        // F 进入/退出建造模式
+        if (k === "f" || k === "F") {
+          e.preventDefault()
+          const next = !readSettings().voxelBuildMode
+          commit({ voxelBuildMode: next })
+          paintVoxelToggles()
+          return
+        }
+        // 数字 1-6 选材质（前六个常用色）
+        if (k >= "1" && k <= "6") {
+          e.preventDefault()
+          commit({ voxelMat: Number(k) - 1 })
+          return
+        }
+        // [ ] 切换建造层
+        if (k === "[") {
+          e.preventDefault()
+          setBuildY(buildY <= 0 ? -1 : buildY - 1)
+          return
+        }
+        if (k === "]") {
+          e.preventDefault()
+          setBuildY(buildY < 0 ? 0 : buildY + 1)
+          return
+        }
+      }
+      doc.addEventListener("keydown", onVoxelHotkey)
+
       doc.addEventListener("keydown", onModKeyDown)
 doc.addEventListener("keyup", onModKeyUp)
 win.addEventListener("blur", onModBlur)
@@ -4485,8 +4886,28 @@ doc.addEventListener("pointerdown", onBuildDown)
       let aiLogEl = null
       let aiProgTimer = 0
 
-      // 当前操作模式：''=正常建造，'rotate'=拖建筑旋转，'move'=拖建筑移动
-      let opMode = ''
+      // ---- 方块世界的两个显示开关 ----
+      // 「展示大陆」「展示建筑」这两个按钮在主面板那排（图片/攻略右边）。
+      // 提成模块级是因为「建造模式」模块按钮也要能把它们点亮，
+      // 而那个按钮在另一个函数作用域里。
+      let voxelPlateBtn = null
+      let voxelBuildBtn = null
+      // 右上角那排（说明书 / 攻略）。和左下动作排同生共死。
+      let voxelTopRight = null
+
+      // 按下态：只切 aria-pressed，具体长什么样全交给 .oss-hud-btn 的 CSS。
+      // 之前这里直接写 style.borderColor / style.background，
+      // 内联样式优先级高于 class，会把统一的黄框盖掉。
+      function paintVoxelToggle(btn, on) {
+        if (!btn) return
+        btn.setAttribute("aria-pressed", on ? "true" : "false")
+      }
+
+      // 两个开关一起点亮（建造模式进来时用：至少要让用户看到东西）
+      function paintVoxelToggles(plateOn, buildOn) {
+        paintVoxelToggle(voxelPlateBtn, plateOn)
+        paintVoxelToggle(voxelBuildBtn, buildOn)
+      }
 
       function buildAiPanel() {
         // 外层只是一个透明的定位容器，没有任何视觉（无边框无背景）
@@ -4507,25 +4928,46 @@ doc.addEventListener("pointerdown", onBuildDown)
           b.type = "button"
           b.textContent = label
           b.title = tip
-          b.style.cssText = [
-            "height:30px", "padding:0 14px", "border-radius:999px", "cursor:pointer",
-            "font:inherit", "font-size:12px", "font-weight:700", "letter-spacing:.4px",
-            "backdrop-filter:blur(12px)", "-webkit-backdrop-filter:blur(12px)",
-            primary
-              ? "border:1px solid #d9a93c99;background:#d9a93c22;color:inherit"
-              : "border:1px solid #ffffff55;background:rgba(20,24,32,.55);color:#fff",
-          ].join(";")
+          // 统一黄框；primary 用 .oss-primary 变成实心金
+          b.className = primary ? "oss-hud-btn oss-primary" : "oss-hud-btn"
           return b
         }
 
-        const create = mkBtn("创世", "开一个创世对话，让 AI 接管这个世界", true)
-        create.className = "oss-ai-create"
+        // 创世：和「开始建造」同款 —— 透明黄框 + 金色流光文字
+        const create = mkBtn("创世", "开一个创世对话，让 AI 接管这个世界", false)
+        create.classList.add("oss-ai-create")
+        // 流光是裁在文字上的，要包一层 span
+        create.textContent = ""
+        const createSpan = doc.createElement("span")
+        createSpan.className = "oss-gold-shine"
+        createSpan.textContent = "创世"
+        create.appendChild(createSpan)
         create.addEventListener("click", onCreate)
 
-        const talk = mkBtn("看世界", "进出沉浸模式", false)
-        talk.className = "oss-ai-talk"
-        talk.textContent = immersive ? "看世界" : "回到世界"
+        const talk = mkBtn("开始建造", "进出沉浸模式", false)
+        talk.classList.add("oss-ai-talk")
+        // 流光要挂在 <span> 上：background-clip:text 是裁在文字元素上的，
+        // 直接裁在 button 上会把按钮的边框和背景一起吃掉。
+        // 和「回到界面」那个按钮用的是同一个 .oss-gold-shine class。
+        talk.textContent = ""
+        const talkSpan = doc.createElement("span")
+        talkSpan.className = "oss-gold-shine"
+        talkSpan.textContent = immersive ? "回到对话" : "开始建造"
+        talk.appendChild(talkSpan)
         talk.addEventListener("click", goTalk)
+        // 文案随状态变时也要改 span 里的字，不是 button 自己的 textContent
+        talk._setLabel = (t) => { talkSpan.textContent = t }
+
+        // 说明书 / 攻略：挪到右上角独立一排。
+        // 这两个是「查东西」，不是「操作」——和左下那排动作按钮性质不同。
+        // 用得少，所以允许仓库面板（top:96px）展开时压住它们：
+        // 这里 z-index 比仓库低一级，仓库一开就自然盖住，符合预期。
+        const topRight = doc.createElement("div")
+        topRight.id = IDS.pane + "-topright"
+        topRight.style.cssText = [
+          "position:fixed", "right:14px", "top:14px", "z-index:2147480097",
+          "display:flex", "gap:6px", "align-items:center", "pointer-events:auto",
+        ].join(";")
 
         const help = mkBtn("说明书", "操作说明与快捷键", false)
         help.addEventListener("click", showHelp)
@@ -4539,7 +4981,42 @@ doc.addEventListener("pointerdown", onBuildDown)
         const guideBtn = mkBtn("攻略", "建造攻略与经验，长期保存", false)
         guideBtn.addEventListener("click", showGuideBook)
 
-        row.append(create, talk, help, imgBtn, guideBtn)
+        topRight.append(help, guideBtn)
+        doc.body.appendChild(topRight)
+        // 和左下那排同生共死：updateAiPanel 里一起切显隐，
+        // 否则退出方块世界后这两个按钮还挂在右上角。
+        voxelTopRight = topRight
+
+        // 展示大陆 / 展示建筑：两个开关，按下时用 aria-pressed 高亮。
+        // 只跟方块世界有关，所以放在建造这条线上，不进天气设置面板。
+        const plateBtn = mkBtn("展示大陆", "显示/隐藏方块大陆的地基（关掉后建筑悬在海面上）", false)
+        plateBtn.classList.add("oss-voxel-plate-btn")
+        const buildBtn = mkBtn("展示建筑", "显示/隐藏世界里已经建好的方块", false)
+        buildBtn.classList.add("oss-voxel-build-btn")
+        // 交给模块级保存，建造模式按钮要能把它们一起点亮
+        voxelPlateBtn = plateBtn
+        voxelBuildBtn = buildBtn
+
+        try {
+          const cur = readSettings()
+          paintVoxelToggle(plateBtn, cur.voxelPlate !== false)
+          paintVoxelToggle(buildBtn, cur.voxelBuild !== false)
+        } catch (error) { /* 设置读不到就按默认开处理 */ }
+
+        const togglePart = (btn, key, part) => {
+          const next = btn.getAttribute("aria-pressed") !== "true"
+          paintVoxelToggle(btn, next)
+          try { commit({ [key]: next }) } catch (error) { /* 存不下也先让当前生效 */ }
+          if (typeof win.__ossVoxelPart === "function") {
+            try { win.__ossVoxelPart(part, next) } catch (error) { /* 主循环下一拍补推 */ }
+          }
+        }
+        plateBtn.addEventListener("click", () => togglePart(plateBtn, "voxelPlate", "plate"))
+        buildBtn.addEventListener("click", () => togglePart(buildBtn, "voxelBuild", "build"))
+
+        // 左下这排只放「动作」：创世、看世界、图片，加两个显示开关。
+        // 说明书和攻略已经移到右上角（见上面 topRight），不在这里。
+        row.append(create, talk, imgBtn, plateBtn, buildBtn)
 
         // 进度 + 日志：只在有东西可显示时才有高度
         const prog = doc.createElement("div")
@@ -4595,7 +5072,17 @@ doc.addEventListener("pointerdown", onBuildDown)
       ]
 
 
-      // 最近邻：把一个 RGB 映射到 24 色里的某一个
+      // 最近邻：把一个 RGB 映射到 24 色里的某一个。
+      //
+      // 【这是纯欧氏距离，没有任何额外规则】
+      // 我在这里加过"饱和度惩罚"，想压住偏白的倾向。结果是：
+      // 它确实减少了发白，但也把颜色往我设计的偏向里推 ——
+      // 用户的原话是「为什么不能按图是什么颜色就打什么，还要你设计」。
+      // 他说得对。调色板已经是固定约束了，匹配这一步应该老老实实
+      // 取最近的那一个，不和数学讨价还价。
+      //
+      // 偏白的真正来源是【缩放平均】（已经把采样改成区域主色解决了），
+      // 不是匹配算法。在这里动规则是治错了地方。
       function imgNearest(r, g, b) {
         let best = 0
         let bd = Infinity
@@ -4605,6 +5092,29 @@ doc.addEventListener("pointerdown", onBuildDown)
           if (d < bd) { bd = d; best = i }
         }
         return best
+      }
+
+      // 这个颜色该发光多亮（0..7）。
+      //
+      // 取「亮度」和「饱和度 × 峰值」中较大的那个作为得分：
+      //   亮度   —— 白、黄这种本身亮的东西
+      //   饱和度 —— 红、紫、青这种纯色（亮度公式对红蓝天然偏低，
+      //             只看亮度会把霓虹红判成完全不发光）
+      // 深色的两项都低，自然不发光。
+      //
+      // 得分 0.30 以下不发光，0.85 以上满档，中间线性。
+      // 门槛 0.30 是"照片打印整体亮不亮"的总闸，觉得整体太亮就往上提。
+      function imgGlow(r, g, b) {
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+        const mx = Math.max(r, g, b) / 255
+        const mn = Math.min(r, g, b) / 255
+        const sat = mx <= 0 ? 0 : (mx - mn) / mx
+        // 饱和度乘以峰值：纯黑饱和度为 0；深棕饱和度可能高但很暗，都不该发光。
+        const neon = sat * mx
+        const score = Math.max(lum, neon)
+        if (score <= 0.30) return 0
+        const t = Math.min(1, (score - 0.30) / (0.85 - 0.30))
+        return Math.round(t * 7)
       }
 
       // ---- 面板 ----
@@ -4617,8 +5127,7 @@ doc.addEventListener("pointerdown", onBuildDown)
       //   右框  抠图层（自动抠出，只有人物形状）
       //
       //   下面两条出口：
-      //     0 token 建平面  → 只搭一层墙
-      //     0 token 建立体  → 背景墙 + 前面紧贴一层抠图，默认间距 1 格
+      //     打印抠图层      → 按层数往上叠，配合内缩做出体积
       //
       // 【抠图为什么不用 AI】
       // 原则零。从四条边检测背景色、洪水填充、连通区域才算背景 —— 纯数组操作。
@@ -4647,7 +5156,21 @@ doc.addEventListener("pointerdown", onBuildDown)
           .map(([k]) => [(k >> 16) & 255, (k >> 8) & 255, k & 255])
       }
 
-      // 洪水填充出背景蒙版
+      // 算出背景蒙版。
+      //
+      // 做两遍：
+      //   1. 全图扫描，标出颜色像背景的格子
+      //   2. 对这些格子做 8 邻域连通域，只有成片的才算背景
+      //
+      // 扫全图而不是从四条边洪水填充：被前景包住的区域（字母 O 的圆孔、
+      // P 的内腔）从边缘永远走不到，但它们本身就是背景色，应当算背景。
+      // 保留连通域则是因为全图颜色匹配会把前景内部颜色相近的像素也挖掉，
+      // 成片才算能挡掉孤立噪点。
+      //
+      // 8 邻域：四邻域下斜向的抗锯齿边缘会把背景和内部隔开。
+      //
+      // 像素格式是 RGBA（每像素 4 字节），voxel/image.js 是 RGB，判据要一致，
+      // 改一边得照着改另一边。
       function buildMask(imgData, w, h, bgColors, tol) {
         const mask = new Uint8Array(w * h)
         if (!bgColors.length) return mask
@@ -4659,26 +5182,59 @@ doc.addEventListener("pointerdown", onBuildDown)
           }
           return false
         }
+
+        // 第一遍：全图扫一遍，标出所有「颜色像背景」的格子
+        const like = new Uint8Array(w * h)
+        for (let p = 0; p < w * h; p++) {
+          if (matches(p)) like[p] = 1
+        }
+
+        // 第二遍：对 like 做 8 邻域连通域，成片的才计为背景
+        const seen = new Uint8Array(w * h)
         const queue = new Int32Array(w * h)
-        let head = 0
-        let tail = 0
-        const seed = (p) => {
-          if (mask[p]) return
-          if (!matches(p)) return
-          mask[p] = 1
-          queue[tail++] = p
+        const cells = []
+        const MIN_COMPONENT = 2
+
+        for (let s = 0; s < w * h; s++) {
+          if (!like[s] || seen[s]) continue
+          let head = 0
+          let tail = 0
+          cells.length = 0
+          seen[s] = 1
+          queue[tail++] = s
+          cells.push(s)
+
+          while (head < tail) {
+            const p = queue[head++]
+            const x = p % w
+            const y = (p - x) / w
+            const hasL = x > 0
+            const hasR = x < w - 1
+            const visit = (n) => {
+              if (seen[n] || !like[n]) return
+              seen[n] = 1
+              queue[tail++] = n
+              cells.push(n)
+            }
+            if (hasL) visit(p - 1)
+            if (hasR) visit(p + 1)
+            if (y > 0) {
+              visit(p - w)
+              if (hasL) visit(p - w - 1)
+              if (hasR) visit(p - w + 1)
+            }
+            if (y < h - 1) {
+              visit(p + w)
+              if (hasL) visit(p + w - 1)
+              if (hasR) visit(p + w + 1)
+            }
+          }
+
+          if (cells.length >= MIN_COMPONENT) {
+            for (let k = 0; k < cells.length; k++) mask[cells[k]] = 1
+          }
         }
-        for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x) }
-        for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1) }
-        while (head < tail) {
-          const p = queue[head++]
-          const x = p % w
-          const y = (p - x) / w
-          if (x > 0) seed(p - 1)
-          if (x < w - 1) seed(p + 1)
-          if (y > 0) seed(p - w)
-          if (y < h - 1) seed(p + w)
-        }
+
         return mask
       }
 
@@ -4703,22 +5259,19 @@ doc.addEventListener("pointerdown", onBuildDown)
         const fgG = fgCv.getContext("2d")
         const fgImg = fgG.createImageData(w, h)
 
-        // 【背景层就是【完整原图】，不做任何挖空】
-        //
-        // 之前这里把「人物位置」填成了白色，于是「建立体」建出来是
-        // 两次抠图叠在一起 —— 背景层中间一大块白，人物层只有人形。
-        //
-        // 正确的立体应该是：
-        //   背景层 = 整张原图（一个字都不改）
-        //   人物层 = 只有人物，其余透明
+        // 背景层 = 完整原图，不做任何挖空。
+        // 人物层 = 只有人物，其余透明。两层含义不同，别混用。
         // 两层叠起来，从正面看是完整的画，但人物浮在前面有厚度。
         for (let p = 0; p < w * h; p++) {
           const i = p * 4
-          // 背景层：原样复制
-          bgImg.data[i] = srcData[i]
-          bgImg.data[i + 1] = srcData[i + 1]
-          bgImg.data[i + 2] = srcData[i + 2]
-          bgImg.data[i + 3] = 255
+          // 背景层：只保留背景，人物位置透明。
+          // 这样单独打背景层时，人形位置是空的，不会盖住前面的人物层。
+          if (mask[p]) {
+            bgImg.data[i] = srcData[i]
+            bgImg.data[i + 1] = srcData[i + 1]
+            bgImg.data[i + 2] = srcData[i + 2]
+            bgImg.data[i + 3] = 255
+          }
 
           // 人物层：只有非背景的部分
           if (!mask[p]) {
@@ -4734,22 +5287,78 @@ doc.addEventListener("pointerdown", onBuildDown)
       }
 
       // 把 canvas 采样成网格（透明处返回 -1）
-      function canvasToGrid(canvas, cols, rows, useAlpha) {
+      // wantGlow = true 时，函数会把每个格子的发光档也填进 outGlow（同一格的二维数组）。
+      // 不传就完全和以前一样，返回值仍然是纯 grid —— 老调用点一行都不用改。
+      //
+      // 透明格（useAlpha 且 alpha<128）发光档记 0：空格子不该发光。
+      function canvasToGrid(canvas, cols, rows, useAlpha, outGlow) {
         const cv = doc.createElement("canvas")
-        cv.width = cols
-        cv.height = rows
-        const g = cv.getContext("2d")
-        g.drawImage(canvas, 0, 0, cols, rows)
-        const data = g.getImageData(0, 0, cols, rows).data
+        // 采样：区域主色，不是单点取色。
+        // 每格把覆盖到的原图像素全部读出来，各自映射到调色板，
+        // 取出现次数最多的那个。单点取样时，细描边会被抽签漏掉，
+        // 线条一段一段断；按区域投票则只要描边占这一格一定比例就能保住。
+        // 开销是遍历原图分辨率一遍，打印是低频操作，可以接受。
+        const srcW = Math.max(1, canvas.width)
+        const srcH = Math.max(1, canvas.height)
+        const srcCv = doc.createElement("canvas")
+        srcCv.width = srcW
+        srcCv.height = srcH
+        const sg = srcCv.getContext("2d")
+        sg.drawImage(canvas, 0, 0)
+        const src = sg.getImageData(0, 0, srcW, srcH).data
+
         const grid = []
         for (let y = 0; y < rows; y++) {
           const row = []
+          const glowRow = outGlow ? [] : null
+          // 这一格覆盖的源像素范围
+          const sy0 = Math.floor(y * srcH / rows)
+          const sy1 = Math.max(sy0 + 1, Math.floor((y + 1) * srcH / rows))
           for (let x = 0; x < cols; x++) {
-            const i = (y * cols + x) * 4
-            if (useAlpha && data[i + 3] < 128) { row.push(-1); continue }
-            row.push(imgNearest(data[i], data[i + 1], data[i + 2]))
+            const sx0 = Math.floor(x * srcW / cols)
+            const sx1 = Math.max(sx0 + 1, Math.floor((x + 1) * srcW / cols))
+
+            // 纯众数投票：一格里哪个颜色像素最多就选哪个，不加权重。
+            // 任何加权都是在替图做判断。线条断裂和偏白靠提高分辨率解决，
+            // 那是物理约束，算法变不出来。
+            const score = new Map()
+            let total = 0
+            let transparent = 0
+            for (let yy = sy0; yy < sy1; yy++) {
+              for (let xx = sx0; xx < sx1; xx++) {
+                const i = (yy * srcW + xx) * 4
+                total++
+                if (useAlpha && src[i + 3] < 128) { transparent++; continue }
+                const idx = imgNearest(src[i], src[i + 1], src[i + 2])
+                score.set(idx, (score.get(idx) || 0) + 1)
+              }
+            }
+
+            // 过半数透明 → 这格算空
+            if (useAlpha && transparent * 2 > total) {
+              row.push(-1)
+              if (glowRow) glowRow.push(0)
+              continue
+            }
+
+            // 票数最高的颜色赢
+            let bestIdx = 0
+            let bestN = -1
+            for (const [idx, n] of score) {
+              if (n > bestN) { bestN = n; bestIdx = idx }
+            }
+            // 一点没有前景像素（这格全透明但没过半）时退回 0
+            if (!score.size) bestIdx = 0
+            row.push(bestIdx)
+            // 发光档跟着选中的颜色走：这块砖是粉，就按粉算它该多亮。
+            // 不能取"这格最亮的像素" —— 那会让暗色砖带上亮色的高发光档。
+            if (glowRow) {
+              const pc = IMG_PALETTE[bestIdx]
+              glowRow.push(imgGlow(pc[0], pc[1], pc[2]))
+            }
           }
           grid.push(row)
+          if (outGlow) outGlow.push(glowRow)
         }
         return grid
       }
@@ -4763,24 +5372,32 @@ doc.addEventListener("pointerdown", onBuildDown)
         box.id = IDS.pane + "-img"
         box.style.cssText = [
           "position:fixed", "left:50%", "top:50%", "transform:translate(-50%,-50%)",
-          "z-index:2147480101", "padding:16px", "border-radius:16px",
-          "background:rgba(18,22,30,.97)", "color:#fff", "width:min(1080px,96vw)",
-          "border:1px solid #ffffff33", "pointer-events:auto",
+          "z-index:2147480101", "padding:20px 22px", "border-radius:20px",
+          // 全透明：只压一层极淡底色，不加 backdrop-filter。
+          // 一旦加模糊，底色调得再淡，背后也是糊的，看不穿 3D 场景。
+          "background:rgba(24,28,38,.10)", "color:#fff", "width:min(1080px,96vw)",
+          "border:1px solid rgba(255,255,255,.18)",
+          "pointer-events:auto",
           "font:12px/1.6 system-ui,-apple-system,sans-serif",
-          "backdrop-filter:blur(18px)", "-webkit-backdrop-filter:blur(18px)",
-          "box-shadow:0 16px 48px #00000099",
+          // 阴影必须有：没有它，透明面板和背后画面糊在一起分不清边界
+          "box-shadow:0 24px 64px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12)",
         ].join(";")
 
         const title = doc.createElement("div")
         title.textContent = "图片 → 方块"
-        title.style.cssText = "font-weight:700;font-size:15px;margin-bottom:8px"
+        title.style.cssText = [
+          "font-weight:600", "font-size:15px", "letter-spacing:.2px",
+          "padding-bottom:12px", "margin-bottom:14px",
+          "border-bottom:1px solid rgba(255,255,255,.08)",
+        ].join(";")
 
         const guide = doc.createElement("div")
         guide.style.cssText = [
-          "font-size:11.5px", "opacity:.72", "margin-bottom:12px",
-          "padding:10px 12px", "border-radius:10px",
-          "background:rgba(255,255,255,.05)", "border-left:2px solid #d9a93c88",
-          "line-height:1.85",
+          "font-size:11.5px", "opacity:.75", "margin-bottom:14px",
+          "padding:12px 14px", "border-radius:12px",
+          "background:rgba(255,255,255,.04)",
+          "border:1px solid rgba(255,255,255,.06)",
+          "line-height:1.8",
         ].join(";")
 
         const gline = (n, text, extra) => {
@@ -4807,27 +5424,35 @@ doc.addEventListener("pointerdown", onBuildDown)
           gline("2.", "中间三个框会自动填好",
             "原图 = 一整张；背景层 = 抠掉人物；抠图层 = 只有人物，棋盘格处是空的。"),
           gline("3.", "拖「占地」定大小，「抠图容差」调抠得干不干净",
-            "世界 96×96 米。占地 20 米就是图占 20 米宽。"),
+            "世界 420×420 米，被前景包住的内腔会自动一起抠掉。"),
           gline("4.", "点下面的按钮直接建，不经过 AI",
-            "「建平面」= 一整张原图一面墙；「建立体」= 背景墙 + 前面紧贴人物层。"),
+            "「建平面」= 整张原图一面墙；「打印抠图层」= 只叠抠出来的人物。"),
+          gline("5.", "打印按钮右边的数字是层数，点一次按那个层数往上叠",
+            "只打抠图层那一面，透明处留空。每点一次 Z 往后挪一格，叠成真正的厚度。"),
         )
 
         // ---- 三框 ----
         const row = doc.createElement("div")
-        row.style.cssText = "display:flex;gap:10px;align-items:stretch"
+        row.style.cssText = "display:flex;gap:12px;align-items:stretch"
 
         const mkPane = (label) => {
           const wrap = doc.createElement("div")
-          wrap.style.cssText = "flex:1;display:flex;flex-direction:column;gap:4px"
+          wrap.style.cssText = "flex:1;display:flex;flex-direction:column;gap:6px;min-width:0"
           const cap = doc.createElement("div")
           cap.textContent = label
-          cap.style.cssText = "font-size:10.5px;opacity:.5;text-align:center"
+          // 标题改黄，和这一批按钮同一个金色系
+          cap.style.cssText = [
+            "font-size:10.5px", "color:#e8b64a", "text-align:center",
+            "letter-spacing:.4px", "font-weight:600",
+          ].join(";")
           const pane = doc.createElement("div")
           pane.style.cssText = [
-            "height:220px", "border-radius:10px", "border:1px solid #ffffff22",
-            "background:rgba(255,255,255,.04)", "display:flex",
+            "height:220px", "border-radius:12px",
+            "border:1px solid rgba(255,255,255,.10)",
+            "background:rgba(255,255,255,.03)", "display:flex",
             "align-items:center", "justify-content:center", "overflow:hidden",
             "position:relative",
+            "box-shadow:inset 0 1px 3px rgba(0,0,0,.2)",
           ].join(";")
           wrap.append(cap, pane)
           return { wrap, pane }
@@ -4885,9 +5510,19 @@ doc.addEventListener("pointerdown", onBuildDown)
         const dens = doc.createElement("input")
         dens.type = "range"
         dens.min = "4"
-        dens.max = "64"
-        dens.value = "20"
-        dens.style.cssText = "flex:1;min-width:120px;max-width:240px"
+        // 上限从 64 提到 128。
+        // 64 米本来就顶到 code 里的 128 格上限了，滑块只剩最右边一小段可用，
+        // 鼠标根本拖不准 —— 用户反馈"拖不了那么大"就是这个原因。
+        // 现在 60 米只占滑块的 45%，好拖；真想要极限也能拖到 128 米。
+        dens.max = "128"
+        // 默认占地从 20 米改成 60 米。
+        // 20 米 = 40 格宽，一张五个字母的图每个字母只有 8 格 ——
+        // 物理上画不出霓虹描边，怎么调采样算法都是徒劳的。
+        // 60 米 = 120 格宽，每个字母 24 格，才够还原细节。
+        // 代价是方块数 ×9（面积），但 MAX_VOXELS 上限 50 万，放得下。
+        dens.value = "60"
+        // 滑块加宽，240px 太短，一格对应的像素太少，拖不准
+        dens.style.cssText = "flex:1;min-width:160px;max-width:340px"
 
         const densVal = doc.createElement("span")
         densVal.style.cssText = "opacity:.6;min-width:96px;text-align:right"
@@ -4899,7 +5534,9 @@ doc.addEventListener("pointerdown", onBuildDown)
         const tol = doc.createElement("input")
         tol.type = "range"
         tol.min = "10"
-        tol.max = "120"
+        // 上限 200：深色内腔（如深蓝到黑的曼哈顿距离 161）需要拉到这里才能抠掉。
+        // 默认值仍是 40 —— 拉到 200 会把近乎全图判成背景，不该是默认。
+        tol.max = "200"
         tol.value = "40"
         tol.style.cssText = "width:100px"
 
@@ -4907,30 +5544,91 @@ doc.addEventListener("pointerdown", onBuildDown)
         tolVal.textContent = "40"
         tolVal.style.cssText = "opacity:.5;min-width:28px"
 
-        ctrl.append(densLabel, dens, densVal, tolLabel, tol, tolVal)
+        // 每层内缩：控制「打印抠图层一次」叠上去时，第 N 层相对第 1 层缩小多少。
+        // 0 = 每层同尺寸（叠成等宽的柱子）
+        // >0 = 逐层收窄，叠出斜面 / 收口 / 穹顶
+        // 单位是「占原宽度的百分比」，按层号线性收缩。
+        const insetLabel = doc.createElement("span")
+        insetLabel.textContent = "每层内缩"
+        insetLabel.style.cssText = "opacity:.6;flex:none;margin-left:8px"
+
+        const inset = doc.createElement("input")
+        inset.type = "range"
+        inset.min = "0"
+        inset.max = "40"
+        inset.step = "1"
+        inset.value = "0"
+        inset.style.cssText = "width:90px"
+        inset.title = "每叠一层，宽度收缩多少百分比。0 = 每层一样宽；10 = 每层窄 10%"
+
+        const insetVal = doc.createElement("span")
+        insetVal.textContent = "0%"
+        insetVal.style.cssText = "opacity:.5;min-width:34px"
+        inset.addEventListener("input", () => {
+          insetVal.textContent = inset.value + "%"
+        })
+
+        ctrl.append(densLabel, dens, densVal, tolLabel, tol, tolVal, insetLabel, inset, insetVal)
         box.appendChild(ctrl)
 
         // ---- 出口 ----
         const btns = doc.createElement("div")
-        btns.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:14px"
+        btns.style.cssText = [
+          "display:flex", "gap:10px", "justify-content:flex-end",
+          "margin-top:18px", "padding-top:16px",
+          "border-top:1px solid rgba(255,255,255,.08)",
+        ].join(";")
 
         const mk2 = (label, primary) => {
           const b = doc.createElement("button")
           b.type = "button"
           b.textContent = label
           b.style.cssText = [
-            "height:32px", "padding:0 18px", "border-radius:999px", "cursor:pointer",
-            "font:inherit", "font-weight:700", "font-size:12px",
-            primary
-              ? "border:1px solid #d9a93c99;background:#d9a93c22;color:#fff"
-              : "border:1px solid #ffffff44;background:transparent;color:#fff",
+            "height:34px", "padding:0 20px", "border-radius:10px", "cursor:pointer",
+            "font:inherit", "font-weight:600", "font-size:12px", "letter-spacing:.2px",
+            "transition:filter .15s,transform .1s",
+            // 全按钮统一黄色调（和主面板那组一致），只靠主次区分浓淡。
+                primary
+              ? "border:1px solid #b8860b;background:linear-gradient(180deg,#f0c14b,#d9a132);color:#2a1c00;box-shadow:0 0 0 1px #b8860b55, inset 0 1px 0 #ffe9a8"
+              : "border:1px solid rgba(201,146,42,.75);background:rgba(217,169,50,.16);color:#e8b64a",
           ].join(";")
+          b.addEventListener("mouseenter", () => { b.style.filter = "brightness(1.25)" })
+          b.addEventListener("mouseleave", () => { b.style.filter = "" })
           return b
         }
-        const btnFlat = mk2("0 token 建平面", false)
-        const btnSolid = mk2("0 token 建立体", true)
+        // 打印按钮 + 层数框合成一个控件：点右边按钮按当前层数叠。
+        // 层数 1 = 老行为（点一次一层）。
+        // 建平面：把整张原图打成一面墙。照片、海报用这个。
+        const btnFlat = mk2("建平面", false)
+
+        const printWrap = doc.createElement("div")
+        printWrap.style.cssText = "display:inline-flex;align-items:stretch;gap:0"
+
+        // 打印抠图层：只打抠出来的人物，按右边层数往上叠。
+        const btnPrintFg = mk2("打印抠图层", false)
+        btnPrintFg.style.borderTopRightRadius = "0"
+        btnPrintFg.style.borderBottomRightRadius = "0"
+
+
+        const layerNum = doc.createElement("input")
+        layerNum.type = "number"
+        layerNum.min = "1"
+        layerNum.max = "40"
+        layerNum.value = "1"
+        layerNum.title = "叠几层。配合「每层内缩」可以直接叠出斜面或穹顶"
+        layerNum.style.cssText = [
+          "width:44px", "text-align:center",
+          "border:1px solid rgba(201,146,42,.75)", "border-left:none",
+          "border-radius:0 8px 8px 0",
+          "background:rgba(217,169,50,.16)", "color:#e8b64a",
+          "font:inherit", "font-size:12px",
+        ].join(";")
+
+        printWrap.append(btnPrintFg, layerNum)
+        // 拆除：把图片打印出来的建筑从世界里撤掉，不用退出建造模式再去点世界里的拆除。
+        const btnClearImg = mk2("拆除", false)
         const btnClose = mk2("关闭", false)
-        btns.append(btnClose, btnFlat, btnSolid)
+        btns.append(btnClose, btnFlat, printWrap, btnClearImg)
         box.appendChild(btns)
 
         // ---- 行为 ----
@@ -4939,7 +5637,11 @@ doc.addEventListener("pointerdown", onBuildDown)
         fileInput.accept = "image/png,image/jpeg,image/webp,image/*"
         fileInput.style.display = "none"
 
-        const colsForMeters = (m) => Math.max(4, Math.min(128, Math.round((Number(m) || 20) / 0.5)))
+      // cols = 米 / 0.5（每格 0.5 米）。
+      // 上限 256 格 = 128 米，和滑块的 max 对齐。
+      // 注意：256×192 格 ≈ 4.9 万个方块，接近 MAX_VOXELS(50万) 的十分之一，
+      // 叠多层会更慢，但仍然放得下。
+      const colsForMeters = (m) => Math.max(4, Math.min(256, Math.round((Number(m) || 60) / 0.5)))
 
         const refresh = () => {
           if (!imgSrc) return
@@ -4962,7 +5664,10 @@ doc.addEventListener("pointerdown", onBuildDown)
           g.drawImage(imgSrc, 0, 0, imgW, imgH)
           const data = g.getImageData(0, 0, imgW, imgH).data
           const bgColors = detectBgColors(data, imgW, imgH)
-          imgMask = buildMask(data, imgW, imgH, bgColors, Number(tol.value) || 40)
+          const tolNum = Number(tol.value) || 40
+          // buildMask 内部已经用「全图颜色扫描 + 连通域」把内腔一起算进背景，
+          // 不需要再单独补洞。
+          imgMask = buildMask(data, imgW, imgH, bgColors, tolNum)
           const { bgCv, fgCv } = splitToTwoCanvases(imgSrc, imgMask, imgW, imgH)
           imgBgCanvas = bgCv
           imgFgCanvas = fgCv
@@ -5055,62 +5760,209 @@ doc.addEventListener("pointerdown", onBuildDown)
         dens.addEventListener("input", refresh)
         tol.addEventListener("input", () => { tolVal.textContent = tol.value; refresh() })
 
-        const gridToLines = (grid, cols, rows, baseX, baseZ) => {
+        // grid 转 box 指令。
+        //
+        // flipX：左右翻转。默认 false，现有调用方不受影响。
+        //
+        // 【为什么需要】
+        // 引擎的相机从 +Z 方向看向 -Z（voxel-terrain.js 第 131 行）。
+        // 站在这个视角，屏幕上的左右和 X 轴方向是相反的 ——
+        // 图建进去是对的，但看上去是镜像。
+        //
+        // 翻转公式：某一段占 [runStart, runStart+w)，翻到
+        //   [cols-runStart-w, cols-runStart)
+        // 加上 baseX 就是世界坐标。
+        //
+        // glowGrid：可选，和 grid 同尺寸的二维发光档数组。
+        //   【同一段里发光档必须一致才能合并】—— 否则一格里亮一格里暗，
+        //   合并成一条 box 就只能取一个值，整段的光会被抹平。
+        //   所以合并键从「材质号」变成「材质号 + 发光档」。
+        //   不传 glowGrid 时行为和老版本完全一致（等价于全部 glow=0）。
+        const gridToLines = (grid, cols, rows, baseX, baseZ, flipX, glowGrid) => {
           const out = []
           for (let ry = 0; ry < rows; ry++) {
             const wy = rows - 1 - ry
             let runStart = -1
             let runMat = -2
+            let runGlow = -1
             for (let rx = 0; rx <= cols; rx++) {
               const m = rx < cols ? grid[ry][rx] : -2
-              if (m !== runMat) {
+              const gg = (glowGrid && ry < glowGrid.length && rx < cols) ? glowGrid[ry][rx] : 0
+              if (m !== runMat || gg !== runGlow) {
                 if (runMat >= 0 && runStart >= 0 && rx > runStart) {
-                  out.push("box " + (baseX + runStart) + " " + wy + " " + baseZ + " " + (rx - runStart) + " 1 1 " + runMat)
+                  const w = rx - runStart
+                  const sx = flipX ? (cols - runStart - w) : runStart
+                  // 第 8 个参数是发光档。0 的时候也照写 —— 省掉它会让解析路径
+                  // 多一条分支，而指令文本里多一个 " 0" 只多两个字节，不值当。
+                  out.push("box " + (baseX + sx) + " " + wy + " " + baseZ + " " + w + " 1 1 " + runMat + " " + (runGlow < 0 ? 0 : runGlow))
                 }
                 runStart = m >= 0 ? rx : -1
                 runMat = m
+                runGlow = gg
               }
             }
           }
           return out
         }
 
-        const doBuild = (layered) => {
-          if (!imgSrc || !imgBgCanvas) { aiLog("图片通道：先放一张图进来"); return }
+        // 图片建墙的下一块该放哪。
+        // 以前 baseZ 写死 100，每张图都堆在同一个平面上，互相盖住。
+        // 现在每建一次往后挪一块：立体两层占 2 格，平面占 1 格，再空 1 格。
+        // 到 Z 末尾就从头再来（世界 Z 只有 192 格，装不下就让用户自己清）。
+        let imgNextZ = 100
+
+
+        // 打印抠图层一次：只把「抠图层」打到墙上，点一次打一层，不累加。
+        //
+        // 【点一次长一层 —— 这是堆立体的办法】
+        // 第一次点打在 baseZ+1，第二次 baseZ+2，依此类推，层与层紧贴。
+        // 点 N 次就是 N 块厚的一摞，从侧面看有真实厚度。
+        // Z 上限 191（世界 192 格），到顶就提示，不会静默失败。
+        //
+        // 【为什么要换图/换占地/换容差就重开一摞】
+        // 层号和当前图绑着。换了图还接着上一摞的计数，
+        // 会把新图打在旧图后面几格远的地方 —— 那不是立体，那是错位。
+        //
+        // 透明格（-1）不产出方块 —— 这正是想看到的效果：
+        // 抠得干净，墙上就只有人形的洞；抠得太狠，人形会缺一块。
+        // 【层数和坐标都从引擎问，别写死】
+        // 原来写死 191（=Z 方向 192 格减 1）。引擎 SIZE 放大到 420 后
+        // Z 有 840 格，写死等于只能叠到 191 层位置就停，白白浪费大半空间。
+        const fgWorld = (() => {
+          try {
+            const vp = win.__voxelPass
+            const w = vp && typeof vp.world === "function" ? vp.world() : null
+            return w && Number.isFinite(w.gridZ) ? w : null
+          } catch (error) { return null }
+        })()
+        const FG_Z_BASE = 100
+        const FG_Z_MAX = (fgWorld ? fgWorld.gridZ : 192) - FG_Z_BASE - 1
+        let fgLayerCount = 0
+        let fgLayerSig = ""
+
+        // ---- 建平面：整张原图打成一面墙 ----
+        // 照片、海报用这个。不叠层，一次一面墙。
+        // 下一张图自动往后挪，不会盖掉上一张。
+        // 建平面往后排的游标（复用外层那个 imgNextZ）
+        const doFlat = () => {
+          if (!imgSrc) { aiLog("图片通道：先放一张图进来"); return }
           const vp = win.__voxelPass
           if (!vp || typeof vp.submitAI !== "function") { aiLog("图片通道：引擎没起来"); return }
           const cols = colsForMeters(dens.value)
           const rows = Math.max(1, Math.min(128, Math.round(cols * imgH / imgW)))
-          const baseX = Math.max(0, Math.floor((192 - cols) / 2))
-          const baseZ = 100
+          const gridX = fgWorld ? fgWorld.gridX : 840
+          const gridZ = fgWorld ? fgWorld.gridZ : 840
+          const baseX = Math.max(0, Math.floor((gridX - cols) / 2))
+          let baseZ = imgNextZ
+          if (baseZ + 1 >= gridZ) baseZ = Math.floor(gridZ / 2) - 20
 
-          let lines
-
-          if (layered) {
-            // 立体：背景层（完整矩形）+ 人物层（镂空，紧贴前面）
-            const bgGrid = canvasToGrid(imgBgCanvas, cols, rows, false)
-            const fgGrid = canvasToGrid(imgFgCanvas, cols, rows, true)
-            lines = gridToLines(bgGrid, cols, rows, baseX, baseZ)
-              .concat(gridToLines(fgGrid, cols, rows, baseX, baseZ + 1))
-          } else {
-            // 平面：一整张【原图】，不是抠出来的背景层。
-            // 之前这里误用了 imgBgCanvas，于是「建平面」建出来的人物是空的。
-            const fullGrid = canvasToGrid(imgSrc, cols, rows, false)
-            lines = gridToLines(fullGrid, cols, rows, baseX, baseZ)
-          }
+          const fullGlow = []
+          const fullGrid = canvasToGrid(imgSrc, cols, rows, false, fullGlow)
+          const lines = gridToLines(fullGrid, cols, rows, baseX, baseZ, true, fullGlow)
+          if (!lines.length) { aiLog("建平面：这一面是空的"); return }
 
           const r = vp.submitAI(lines.join("\n"), "image:" + Date.now())
           if (r && r.ok) {
-            aiLog("图片通道：" + (layered ? "立体" : "平面") + "已建，" + r.total + " 块（" + cols + "×" + rows + "）")
+            imgNextZ = baseZ + 2
+            aiLog("建平面：已建 " + r.total + " 块（" + cols + "×" + rows + "，Z=" + baseZ + "）")
           } else {
-            aiLog("图片通道：建造失败 " + JSON.stringify(r && r.errors))
+            aiLog("建平面：建造失败 " + JSON.stringify(r && r.errors))
           }
         }
 
-        btnFlat.addEventListener("click", () => doBuild(false))
-        btnSolid.addEventListener("click", () => doBuild(true))
-        btnClose.addEventListener("click", () => { try { box.remove() } catch (err) { /* 已移除 */ } })
+        // ---- 叠层打印：只打抠出来的人物 ----
+        // 透明处留空，所以打出来就是人形的墙。
+        // 每次点按「层数」往上叠，配合「每层内缩」可以叠出体积。
+        let fgCount = 0
+        let fgSig = ""
 
+        // 返回 true 表示叠上了一层。
+        const printOneLayer = () => {
+          if (!imgSrc || !imgFgCanvas) return false
+          const vp = win.__voxelPass
+          if (!vp || typeof vp.submitAI !== "function") return false
+
+          const cols = colsForMeters(dens.value)
+          const rows = Math.max(1, Math.min(128, Math.round(cols * imgH / imgW)))
+          const gridX = fgWorld ? fgWorld.gridX : 840
+          const baseX = Math.max(0, Math.floor((gridX - cols) / 2))
+
+          // 换图 / 换占地 / 换容差 → 新的一摞，层号归零
+          const sig = imgW + "x" + imgH + ":" + cols + ":" + tol.value
+          if (sig !== fgSig) { fgSig = sig; fgCount = 0 }
+
+          if (fgCount >= FG_Z_MAX) return false
+
+          const layerZ = FG_Z_BASE + 1 + fgCount
+
+          const insetPct = Number(inset.value) || 0
+          const scale = Math.max(0.05, 1 - (insetPct / 100) * fgCount)
+          const lcols = Math.max(1, Math.round(cols * scale))
+          const lrows = Math.max(1, Math.round(rows * scale))
+          const lbaseX = baseX + Math.floor((cols - lcols) / 2)
+
+          const glow = []
+          const grid = canvasToGrid(imgFgCanvas, lcols, lrows, true, glow)
+          const lines = gridToLines(grid, lcols, lrows, lbaseX, layerZ, true, glow)
+          if (!lines.length) return false
+
+          let solid = 0
+          for (let yy = 0; yy < lrows; yy++) {
+            for (let xx = 0; xx < lcols; xx++) if (grid[yy][xx] >= 0) solid++
+          }
+
+          const r = vp.submitAI(lines.join("\n"), "image-fg:" + Date.now())
+          if (r && r.ok) {
+            fgCount++
+            aiLog("抠图层：第 " + fgCount + " 层，" + r.total + " 块（Z=" + layerZ
+              + "，" + lcols + "×" + lrows + "，缩放 " + Math.round(scale * 100) + "%，实心 " + solid + "）")
+            return true
+          }
+          aiLog("抠图层：建造失败 " + JSON.stringify(r && r.errors))
+          return false
+        }
+
+        // 一次叠 N 层。中途失败就停，已经叠上去的保留。
+        const printLayers = (times) => {
+          if (!imgSrc || !imgFgCanvas) { aiLog("抠图层：先放一张图进来"); return }
+          const vp = win.__voxelPass
+          if (!vp || typeof vp.submitAI !== "function") { aiLog("抠图层：引擎没起来"); return }
+          let n = Math.max(1, Math.min(40, Math.round(Number(times) || 1)))
+          let done = 0
+          while (n > 0) {
+            if (fgCount >= FG_Z_MAX) { aiLog("抠图层：到世界边缘了（已 " + fgCount + " 层）"); break }
+            if (!printOneLayer()) break
+            done++
+            n--
+          }
+          if (done > 1) aiLog("抠图层：本次叠了 " + done + " 层")
+        }
+
+        btnFlat.addEventListener("click", doFlat)
+        btnPrintFg.addEventListener("click", () => printLayers(layerNum.value))
+        // 拆除：把图片打印出来的建筑从世界里撤掉，不用退出建造模式再去点世界里的拆除。
+        // 按 buildId 前缀 "image" 认领 —— 图片打印出来的都带这个前缀。
+        btnClearImg.addEventListener("click", () => {
+          const vp = win.__voxelPass
+          if (!vp) { aiLog("拆除：引擎没起来"); return }
+          const list = vp.listBuildingRots ? vp.listBuildingRots() : []
+          const mine = (Array.isArray(list) ? list : []).filter(
+            (b) => String(b.id || b.name || "").startsWith("image")
+          )
+          if (!mine.length) { aiLog("拆除：没有找到图片打印出来的建筑"); return }
+          let removed = 0
+          for (const b of mine) {
+            const id = String(b.id || b.name || "")
+            if (!id) continue
+            const r = vp.demolishBuilding ? vp.demolishBuilding(id) : null
+            if (r) removed++
+          }
+          fgCount = 0
+          imgNextZ = Math.floor(((fgWorld ? fgWorld.gridZ : 840)) * 0.6)
+          if (typeof refreshVoxelHud === "function") refreshVoxelHud()
+          aiLog("拆除：已清掉 " + removed + " 批图片建筑")
+        })
+        btnClose.addEventListener("click", () => { try { box.remove() } catch (err) { /* 已移除 */ } })
         doc.body.appendChild(box)
         doc.body.appendChild(fileInput)
       }
@@ -5296,8 +6148,8 @@ doc.addEventListener("pointerdown", onBuildDown)
         const box = doc.createElement("div")
         box.id = IDS.pane + "-help"
         box.style.cssText = [
-          "position:fixed", "left:14px", "bottom:88px", "z-index:2147480099",
-          "width:280px", "padding:14px", "border-radius:14px",
+          "position:fixed", "right:14px", "top:88px", "z-index:2147480099",
+          "width:300px", "padding:14px", "border-radius:14px",
           "background:rgba(20,24,32,.92)", "color:#fff",
           "border:1px solid #ffffff44", "pointer-events:auto",
           "backdrop-filter:blur(14px)", "-webkit-backdrop-filter:blur(14px)",
@@ -5316,7 +6168,15 @@ doc.addEventListener("pointerdown", onBuildDown)
           ["<b>M + 拖建筑</b>", "<b>移动这栋楼</b>"],
           ["点 ? 后再拖", "临时进入旋转/移动"],
         ]
-        const html = rows.map(([k, v]) =>
+        // 单键快捷键。不需要鼠标配合，按了就生效。
+        const keys = [
+          ["F", "进入 / 退出建造模式"],
+          ["1 - 6", "选红黄蓝白橙绿"],
+          ["G", "显示 / 隐藏地基"],
+          ["B", "显示 / 隐藏建筑"],
+          ["[ / ]", "建造层降一 / 升一层"],
+        ]
+        const mkRows = (list) => list.map(([k, v]) =>
           '<div style="display:flex;justify-content:space-between;gap:10px">' +
           '<span style="opacity:.75">' + k + '</span>' +
           '<span style="text-align:right">' + v + '</span></div>'
@@ -5324,9 +6184,11 @@ doc.addEventListener("pointerdown", onBuildDown)
 
         box.innerHTML =
           '<div style="font-weight:700;margin-bottom:8px;font-size:12.5px">世界操作</div>' +
-          html +
+          mkRows(rows) +
+          '<div style="margin-top:12px;font-weight:700;margin-bottom:8px;font-size:12.5px">快捷键</div>' +
+          mkRows(keys) +
           '<div style="margin-top:10px;opacity:.6;font-size:11px">' +
-          '旋转和移动都要按住字母键再拖，平时左键就是点方块。</div>'
+          '旋转和移动要按住字母键再拖。单键快捷键在输入框里打字时不生效。</div>'
 
         doc.body.appendChild(box)
       }
@@ -5357,21 +6219,36 @@ doc.addEventListener("pointerdown", onBuildDown)
             } catch (error) { /* 找不到就算了 */ }
           }, 120)
         } else {
-          // 在界面里 → 回到沉浸看世界
-          setImmersive(true)
+          // 在界面里 → 进裸全屏看世界。
+          // 第二个参数 bare=true：不建壁纸模式那套按钮（回到界面/方向键/
+          // 灵智/游戏/语音/画像）。「看世界」只是安静地看方块，
+          // 那一组是「壁纸与交互」路线的配套，不该跟着出来。
+          //
+          // 退出不用另外加按钮或快捷键：这个按钮本身就是切换键，
+          // 进全屏后文字会变成「对话」，点它就回到界面（见 syncTalkButton）。
+          setImmersive(true, true)
         }
         syncTalkButton()
       }
 
       // 按钮文字随状态变：「对话」/「看世界」
+      // 未进入时说「开始建造」，进去后说「回到对话」，点它回界面。
       function syncTalkButton() {
         const btn = doc.querySelector("." + "oss-ai-talk")
         if (!btn) return
-        btn.textContent = immersive ? "对话" : "看世界"
+        // 这个按钮的文案包在 <span class="oss-gold-shine"> 里，
+        // 直接改 btn.textContent 会把 span 整个冲掉，流光就没了。
+        const label = immersive ? "回到对话" : "开始建造"
+        if (typeof btn._setLabel === "function") btn._setLabel(label)
+        else btn.textContent = label
         btn.title = immersive ? "回到界面和 AI 说话" : "回到方块世界"
       }
 
-      function aiLog(line) {        if (!aiLogEl) return
+      function aiLog(line) {
+        // 先打到控制台：面板上的日志区在沉浸态下可能看不见，
+        // F12 是唯一稳定的观察点。这一步不能受 aiLogEl 影响。
+        try { console.log("[weather-sandbox] " + line) } catch (error) { /* 没有 console */ }
+        if (!aiLogEl) return
         const t = new Date()
         const stamp = String(t.getHours()).padStart(2, "0") + ":" +
           String(t.getMinutes()).padStart(2, "0") + ":" +
@@ -5425,16 +6302,19 @@ doc.addEventListener("pointerdown", onBuildDown)
       const CREATE_MSG =
         "【你已进入创世大陆工作区】\n\n"
         + "这个工作区有一个可以直接用工具操作的三维方块世界。\n\n"
-        + "开工前先读这两份手册（就在当前工作目录下，用 read 工具）：\n"
-        + "  创世大陆-操作手册.md   —— 怎么动手：frame 语法、仓库、固化\n"
-        + "  建筑公理.md            —— 怎么想：七条公理，把需求拆成可施工步骤\n"
-        + "第二份尤其重要。不知道公理，你只能照着字面摆方块；\n"
+        + "第一件事：用 read 工具读这两份文件（都在当前工作目录下，文件名照抄）：\n"
+        + "  创世大陆-操作手册.md\n"
+        + "  建筑公理.md\n"
+        + "读完这两份，这轮对话里就不要再读了 —— 内容已经在上下文里。\n"
+        + "如果之后发现上下文被压缩掉了，再读一次就行。\n\n"
+        + "两份都要读，第二份（建筑公理）比第一份重要：\n"
+        + "它讲的是「怎么把一句话拆成能施工的步骤」，不知道它你只能照字面摆方块；\n"
         + "知道了，给你「一座哥特教堂」你也能自己拆出来。\n\n"
         + "三条规矩：\n"
         + "1. 动手前先 voxel_query，看世界里已经有什么、宏仓库里有什么可复用\n"
         + "2. 先问用户要建什么、建在哪里，别自作主张\n"
         + "3. 分区：X 0~63 左 / 64~127 中 / 128~191 右，别把建筑都堆在中心\n\n"
-        + "读完这两份文件，再问用户想要什么。"
+        + "读完再问用户想要什么。"
 
       let createMenu = null
 
@@ -5461,7 +6341,7 @@ doc.addEventListener("pointerdown", onBuildDown)
         // 窄而紧凑：三行都从同一个左边界起，行距收紧
         box.style.cssText = [
           "position:fixed", "left:14px", "bottom:64px", "z-index:2147480100",
-          "width:206px", "padding:9px 10px 10px", "border-radius:11px", "pointer-events:auto",
+          "width:186px", "padding:8px", "border-radius:11px", "pointer-events:auto",
           "background:color-mix(in srgb, var(--dsw-alias-bg-layer-3, #fff) 95%, transparent)",
           "border:1px solid #ffffff55",
           "backdrop-filter:blur(14px)", "-webkit-backdrop-filter:blur(14px)",
@@ -5469,14 +6349,10 @@ doc.addEventListener("pointerdown", onBuildDown)
           "font:inherit", "font-size:11.5px",
         ].join(";")
 
-        const h = doc.createElement("div")
-        h.textContent = "谁来建造"
-        h.style.cssText = "font-weight:700;font-size:12px;line-height:1.3;opacity:.88"
-
-        const sub = doc.createElement("div")
-        sub.textContent = "极简预设的 AI 会自动接到手册"
-        sub.style.cssText = "font-size:9.5px;line-height:1.4;margin-top:1px;opacity:.48"
-
+        // 【面板只留一条按钮】
+        // 原来有标题「谁来建造」和副标题「极简预设的 AI 会自动接到手册」。
+        // 用户说这两句没用了：面板里就一个选项，再写标题是废话，
+        // 副标题更是解释一个不需要解释的东西。删掉，只留按钮本身。
         const neu = doc.createElement("button")
         neu.type = "button"
         neu.textContent = "新建对话 · 接引 AI 降临"
@@ -5495,7 +6371,7 @@ doc.addEventListener("pointerdown", onBuildDown)
           enableNewAI()
         })
 
-        box.append(h, sub, neu)
+        box.append(neu)
         doc.body.appendChild(box)
         createMenu = box
       }
@@ -5525,6 +6401,9 @@ doc.addEventListener("pointerdown", onBuildDown)
 
       // 开一个新会话，并把初始消息塞进去。
       // startSession 支持 options.prompt，不用先开再发。
+      // 预设由插件自带（服务端注册 deepnoseedown-word）。
+      // 「创世」和「开启灵智」两个入口共用这一个，能力一致。
+      const FISH_PRESET = "deepnoseedown-word"
       function enableNewAI() {
         // 【诊断先行】
         // 上一版点了没反应，日志里也没有任何提示 —— 说明失败发生在
@@ -5558,14 +6437,361 @@ doc.addEventListener("pointerdown", onBuildDown)
             setImmersive(false)
           }
 
-          ui.startSession(undefined, { prompt: CREATE_MSG })
-          aiLog("已请求新开会话（消息已带上）")
+          // 和「开启灵智」走同一个预设：两个按钮背后的 AI 是同一个角色，
+          // 不该因为入口不同就换一套能力。预设不存在时退回默认，不让按钮失效。
+          try {
+            ui.startSession(undefined, { agentPreset: FISH_PRESET, prompt: CREATE_MSG })
+            aiLog("已请求新开会话（预设 " + FISH_PRESET + "）")
+          } catch (error) {
+            aiLog("创世：预设 " + FISH_PRESET + " 不可用，退回默认预设")
+            ui.startSession(undefined, { prompt: CREATE_MSG })
+          }
         } catch (error) {
           aiLog("新开会话抛错: " + (error && error.message ? error.message : error))
           if (error && error.stack) {
             aiLog("  " + String(error.stack).split("\n").slice(0, 3).join(" | "))
           }
         }
+      }
+
+      // ============================================================
+      //  开启灵智
+      // ============================================================
+      // 想清了一件事：这条鱼不是「又开一个聊天框」，是把新会话接到鱼身上。
+      // 所以顺序是「鱼先走过来 → 再开对话」，而不是反过来。
+      // 用户按下的一瞬间应该看到鱼动了 —— 那是唯一的「它活了」的证据。
+      //
+      // 预设由插件自带（服务端注册 deepnoseedown-word），这里直接点名，不再借用用户的默认预设。
+      // 点名之后「这个会话用哪套能力」是确定的，不受用户改默认预设影响。
+      //
+      // 会话怎么认回来：startSession 是同步 void，不返回 id。
+      // 那就订阅会话列表，按下之前记一份 id 集合，按下之后找出多出来的那个。
+      // 这是「猜最新」，不是「确定」—— 所以只在按下后的 15 秒内找，
+      // 过了就当没找到，宁可鱼站着不说话，也不去动一个不属于它的会话。
+      // 用户写的画像：附在开场消息里的最后一段。
+      // 只在这一刻读一次 —— 会话建好之后画像改了也不会影响已在聊的那条鱼，
+      // 想要新画像就让用户重新开启一次灵智（比往运行中的会话里塞消息稳）。
+      function mindProfileNote() {
+        let p = "";
+        try { p = String(win.localStorage.getItem(PROFILE_KEY) || "").trim(); } catch (error) { p = ""; }
+        if (!p) return "";
+        return "\n\n【这个人】\n" + p.slice(0, 500)
+          + "\n（这是他对你的一点期待。怎么相处你自己拿主意，不用照做。）";
+      }
+
+      const MIND_MSG =
+        "【你已进入这个世界】\n\n"
+        + "你就是住在这里的那个人。你叫什么不重要。\n"
+        + "别急着说话，先看看周围；用户来找你了再开口。"
+        + mindProfileNote()
+
+      // 把底部输入框叫醒：聚焦 + 亮一下。newSession 之后宿主渲染需要一两帧，
+      // 所以带重试：0ms / 250ms / 800ms / 1600ms 各试一次，找到就停。
+      function focusComposer(tryNo) {
+        try {
+          const seat = doc.querySelector('[data-composer-seat]');
+          if (!seat) {
+            const retryAt = [100, 300, 700, 1500];
+            if (tryNo < retryAt.length) win.setTimeout(() => focusComposer(tryNo + 1), retryAt[tryNo]);
+            return;
+          }
+          // 可编辑的输入区：contenteditable 或 textarea 都可能
+          const input = seat.querySelector('textarea, [contenteditable="true"], input[type="text"]');
+          if (input) {
+            try { input.focus({ preventScroll: true }); } catch (error) { /* 聚焦失败不影响使用 */ }
+          }
+          // 亮一下：从金色边渐隐。不改 input 本身，免得干扰宿主的焦点样式。
+          const box = seat.querySelector('[data-slot="conversation.composer"]') || seat;
+          try {
+            box.style.transition = 'box-shadow 240ms ease';
+            box.style.boxShadow = '0 0 0 2px #d9a93c, 0 10px 34px #00000044';
+            win.setTimeout(() => { box.style.boxShadow = ''; }, 1400);
+          } catch (error) { /* 没有样式也无妨 */ }
+        } catch (error) { /* 调不到就算了 */ }
+      }
+
+      const MIND_PICK_WINDOW = 15000
+      let mindTimer = 0
+      let mindSub = null
+      let mindPrevIds = null
+      // 这两个钩子由 apply 作用域后半段挂上（气泡、取消订阅）。
+      // 必须先于 welcomeBack 声明 —— 里面的 typeof 检查在 TDZ 里会抛 ReferenceError，
+      // 不是返回 "undefined"。声明放前面，跟时序无关地安全。
+      let bubbleOf = null
+      // 【自检面板的共享状态】
+      // 声明必须早于 welcomeBack：轮询回调里会写它，而 welcomeBack 可能在
+      // apply 执行到一半时就被调用（startSession 之后很快）。晚声明会撞 TDZ。
+      const diag = {
+        sessionId: "",
+        binding: "—",
+        subAlive: "—",
+        lastKind: "—",
+        lastEvent: "—",
+        bubbleText: 0,
+        bubbleShown: "—",
+        audioState: "—",
+        errors: [],
+      }
+      // 【会话级的清理栈】订阅、轮询定时器都登记到这里。
+      const mindCleanup = []
+      function addMindCleanup(fn) {
+        if (typeof fn === "function") mindCleanup.push(fn)
+      }
+      // 上次接上的鱼会话。存 localStorage：重启后自动接回来，
+      // 不用再点一次「开启灵智」（那会新建一个会话，原来的就断了）。
+      const MIND_SESSION_KEY = "dsh-weather-sandbox/mindSession"
+      function saveMindSession(id) {
+        try { win.localStorage.setItem(MIND_SESSION_KEY, String(id)) } catch (error) { /* 存不下就本次生效 */ }
+      }
+      function loadMindSession() {
+        try { return String(win.localStorage.getItem(MIND_SESSION_KEY) || "") } catch (error) { return "" }
+      }
+
+      function sessionIdsNow() {
+        try {
+          const svc = ctx && ctx.sessions
+          if (!svc || !svc.list) return null
+          const snap = svc.list.getSnapshot ? svc.list.getSnapshot() : svc.list
+          return snap && Array.isArray(snap.ids) ? snap.ids.slice() : null
+        } catch (error) { return null }
+      }
+
+      // 按下之前把现有 id 记下来；按下之后订阅，差集里第一个就是新会话。
+      function watchNewSessionOnce() {
+        const before = sessionIdsNow()
+        if (!before) { aiLog("灵智：会话列表拿不到，只能开对话、接不回来"); return }
+        mindPrevIds = new Set(before)
+        const svc = ctx && ctx.sessions
+        if (!svc || !svc.list) { aiLog("灵智：ctx.sessions.list 不存在"); return }
+        if (typeof svc.list.subscribe !== "function") {
+          aiLog("灵智：ctx.sessions.list 没有 subscribe —— 认领会话这条路走不通")
+          return
+        }
+
+        const stop = () => {
+          if (mindSub) { try { mindSub() } catch (error) { /* 已断 */ } mindSub = null }
+          if (mindTimer) { win.clearTimeout(mindTimer); mindTimer = 0 }
+        }
+        mindSub = svc.list.subscribe(() => {
+          const now = sessionIdsNow()
+          if (!now) return
+          const fresh = now.find((id) => !mindPrevIds.has(id))
+          if (!fresh) return
+          stop()
+          welcomeBack(fresh)
+        })
+        // 窗口期结束就放弃：不追认后来的会话，宁可这一轮没有回话
+        mindTimer = win.setTimeout(stop, MIND_PICK_WINDOW)
+      }
+
+      // 认领会话之后：盯着它的最后一条 assistant 消息，内容变了就送到鱼身上。
+      //
+      // 【为什么是轮询，不是订阅】
+      // 之前用 eventSource.subscribe，踩过的坑一个接一个：
+      //   · 只认 append，切会话后宿主给 replace，气泡再也不更新
+      //   · 流式 transient 和完整 event 两套结构，得分别准备
+      //   · 切走再切回来，订阅静默失效，没有任何报错
+      //   · 订阅一次推整个窗口，得自己记「哪些念过了」，判据还不可靠
+      // 这些都来自「事件流的语义」—— 而鱼只要一件事：它最新说了什么。
+      // 所以改成每 1 秒读一次会话快照，取最后一条 assistant 消息，
+      // 文本和上一次不同就更新气泡 + 出声。天然去重，没有状态累积。
+      // 代价是最多 1 秒延迟，对话场景完全感觉不到。
+      function welcomeBack(sessionId) {
+        let lastText = ""          // 上一次显示/念过的文本
+        let dead = false
+        const tick = () => {
+          if (dead) return
+          try {
+            const svc = ctx && ctx.sessions
+            if (!svc || typeof svc.binding !== "function") return
+            const binding = svc.binding(sessionId)
+            const src = binding && binding.eventSource
+            if (!src || typeof src.getSnapshot !== "function") {
+              diag.binding = "取不到 eventSource"
+              return
+            }
+            diag.binding = "正常"
+            const snap = src.getSnapshot()
+            const entries = snap && snap.entries
+            if (!Array.isArray(entries)) return
+            // 从后往前找最后一条带正文的 assistant 消息
+            let text = ""
+            let usage = null
+            for (let i = entries.length - 1; i >= 0; i -= 1) {
+              const e = entries[i]
+              if (!e || e.type !== "event" || !e.event) continue
+              if (e.event.type !== "assistant/message") continue
+              const blocks = (e.event.data && e.event.data.message && e.event.data.message.content) || []
+              const t = blocks.filter((b) => b && b.type === "text").map((b) => b.text).join("").trim()
+              if (t) { text = t; usage = e.event.data && e.event.data.usage; break }
+            }
+            diag.lastEvent = entries.length + " 条 / " + (text ? "有正文 " + text.length + " 字" : "无正文")
+            if (!text || text === lastText) return
+            // 内容变了：更新气泡并出声。新的一句 = 说完了，可以念。
+            lastText = text
+            try { noteTurnCost(usage) } catch (error) { /* 没用量就不显示 */ }
+            if (typeof bubbleOf === "function") bubbleOf(text, true)
+          } catch (error) {
+            diag.errors.push(String(error && error.message ? error.message : error).slice(0, 60))
+          }
+        }
+        // 立刻跑一次（切回来时先把当前内容补上，别等一秒）
+        tick()
+        const timer = win.setInterval(tick, 1000)
+        diag.sessionId = sessionId
+        diag.subAlive = "轮询中（1s）"
+        // 记下来，重启后自动接回同一个会话
+        saveMindSession(sessionId)
+        addMindCleanup(() => {
+          dead = true
+          win.clearInterval(timer)
+        })
+        aiLog("灵智：已接上会话 " + sessionId)
+      }
+
+      // ---- 自检面板 ----
+      // 这半年最大的问题是「看不见现场」：气泡在哪、订阅活没活、事件推没推、
+      // 音频播没播，全靠用户截图和一行行 console。给它一个看得见的窗口，
+      // 出问题时一眼就知道是哪一环断了 —— 比再改十行代码有用。
+      // 开关：Ctrl+Shift+D。
+      let diagPanel = null;
+      let diagTimer = 0;
+      // 状态对象本身声明在文件更前面（轮询会写它，那边更早执行）。
+      function diagRow(label, value, warn) {
+        const d = doc.createElement("div");
+        d.style.cssText = "display:flex;gap:8px;font-size:11px;line-height:1.7";
+        const k = doc.createElement("span");
+        k.textContent = label;
+        k.style.cssText = "width:88px;flex:none;opacity:.55";
+        const v = doc.createElement("span");
+        v.textContent = String(value);
+        v.style.cssText = "flex:1;word-break:break-all" + (warn ? ";color:#ff9c8a" : "");
+        d.append(k, v);
+        return d;
+      }
+      function refreshDiag() {
+        if (!diagPanel) return;
+        const b = doc.querySelector(".oss-pet-bubble");
+        diag.bubbleText = b ? (b.textContent || "").length : 0;
+        diag.bubbleShown = b ? getComputedStyle(b).display + "/" + (b.getBoundingClientRect().height | 0) + "px" : "无元素";
+        // voiceAudio 声明在文件更后面，这里必须用 try 兜住 TDZ
+        try {
+          diag.audioState = voiceAudio
+            ? (voiceAudio.paused ? "paused" : "playing") + " rs=" + voiceAudio.readyState
+            : "无";
+        } catch (error) { diag.audioState = "—"; }
+        const body = diagPanel.querySelector("[data-body]");
+        if (!body) return;
+        body.textContent = "";
+        body.append(
+          diagRow("会话", diag.sessionId || "（未接上）", !diag.sessionId),
+          diagRow("binding", diag.binding),
+          diagRow("订阅", diag.subAlive),
+          diagRow("最后 change", diag.lastKind),
+          diagRow("最后 event", diag.lastEvent),
+          diagRow("气泡字数", diag.bubbleText),
+          diagRow("气泡显示", diag.bubbleShown),
+          diagRow("音频", diag.audioState),
+          diagRow("最近错误", diag.errors.slice(-3).join(" | ") || "无"),
+        );
+      }
+      function toggleDiag() {
+        if (diagPanel) {
+          try { diagPanel.remove(); } catch (error) { /* 已移除 */ }
+          diagPanel = null;
+          if (diagTimer) { win.clearInterval(diagTimer); diagTimer = 0; }
+          return;
+        }
+        diagPanel = doc.createElement("div");
+        diagPanel.style.cssText = [
+          "position:fixed", "left:14px", "top:14px", "z-index:2147483647",
+          "width:320px", "padding:10px 12px", "border-radius:12px",
+          "background:rgba(10,14,20,.92)", "border:1px solid #d9a93c66",
+          "color:#e8eef8", "font:inherit", "font-size:11px",
+          "backdrop-filter:blur(10px)", "-webkit-backdrop-filter:blur(10px)",
+          "pointer-events:auto", "user-select:text",
+        ].join(";");
+        const head = doc.createElement("div");
+        head.textContent = "🐟 语音链路自检（Ctrl+Shift+D 关闭）";
+        head.style.cssText = "font-size:11.5px;font-weight:700;color:#d9a93c;margin-bottom:6px";
+        const body = doc.createElement("div");
+        body.setAttribute("data-body", "1");
+        diagPanel.append(head, body);
+        doc.body.appendChild(diagPanel);
+        refreshDiag();
+        // 每 700ms 刷一次，够看出「变了没变」
+        diagTimer = win.setInterval(refreshDiag, 700);
+      }
+      doc.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.shiftKey && (e.key === "D" || e.key === "d")) {
+          e.preventDefault();
+          toggleDiag();
+        }
+      }, true);
+
+      function onMind() {
+        try {
+          aiLog("灵智：开始")
+          // 【先清上一轮的订阅】
+          // 每次点灵智都会新建一个会话。如果上一次的订阅还挂着，
+          // 新订阅会覆盖 mindSub 这个变量 —— 旧的那条就断不掉了，
+          // 它还会继续监听旧会话，听起来像「鱼在两处说话」。
+          // 而且反复进出沙盒世界会累积出多条订阅。
+          // 所以每次开始前先收一遍：订阅、定时器、上一轮登记的回调。
+          try { if (mindSub) { mindSub(); mindSub = null } } catch (error) { /* 已断 */ }
+          if (mindTimer) { win.clearTimeout(mindTimer); mindTimer = 0 }
+          for (const off of mindCleanup.splice(0)) { try { off() } catch (error) { /* 已断 */ } }
+
+          // 鱼不跑过来。它在这个世界里过自己的日子，按下按钮只是让它「能想事」，
+          // 不是让它奔到镜头前当背景板。改动见 2026-11-29 的需求变更。
+
+          // 1. 先记下现有会话，再开新对话
+          watchNewSessionOnce()
+
+          const ui = ctx && ctx.uiWorkspace
+          if (!ui || typeof ui.startSession !== "function") {
+            aiLog("灵智：uiWorkspace 不可用")
+            return
+          }
+          // 不退出沙盒世界。之前这里会 setImmersive(false)，理由是「让新会话可见」——
+          // 错在把「看见会话」当成了目的：鱼就在画面上，用户要的是跟鱼说话，
+          // 不是跳到一个空白的聊天页。留在沙盒里，用底部那条输入框说话就行。
+          //
+          // 点名预设；预设不存在时退回默认，不能因为预设名不对就整个按钮失效
+          try {
+            ui.startSession(undefined, { agentPreset: FISH_PRESET, prompt: MIND_MSG })
+            aiLog("灵智：已请求新开会话（预设 " + FISH_PRESET + "）")
+          } catch (error) {
+            aiLog("灵智：预设 " + FISH_PRESET + " 不可用，退回默认预设")
+            ui.startSession(undefined, { prompt: MIND_MSG })
+          }
+          // 会话建好了，把底部输入框叫醒：亮一下，并把光标放进去。
+          // 会话创建是异步的，等一拍再找，找不到就算了（渲染慢的时候会早）。
+          focusComposer(0)
+        } catch (error) {
+          aiLog("灵智失败: " + (error && error.message ? error.message : error))
+        }
+      }
+
+      // 【重启后自动接回鱼会话】
+      // 之前只有点「开启灵智」才接会话，于是重启 DSH 之后鱼就不说话了 ——
+      // 会话还在，只是没人去接它。这里在启动时读一次上次记下的会话 id，
+      // 确认它还在列表里就接上；不在了就什么都不做（等用户点灵智）。
+      function resumeMindSession() {
+        const id = loadMindSession()
+        if (!id) return
+        // 会话列表可能还没同步好，等一拍再看
+        win.setTimeout(() => {
+          try {
+            const ids = sessionIdsNow()
+            if (!ids || ids.indexOf(id) < 0) {
+              aiLog("灵智：上次的会话不在了（" + id.slice(0, 18) + "…），等下次点灵智")
+              return
+            }
+            welcomeBack(id)
+            aiLog("灵智：已自动接回上次的会话 " + id)
+          } catch (error) { /* 接不回来就算了 */ }
+        }, 1200)
       }
 
       // 轮询进度：AI 队列是引擎里一帧帧推进的，界面只需要读状态。
@@ -5612,6 +6838,8 @@ doc.addEventListener("pointerdown", onBuildDown)
         if (want && !aiPanel) buildAiPanel()
         if (!aiPanel) return
         aiPanel.style.display = want ? "flex" : "none"
+        // 右上角的说明书/攻略跟着一起开关，否则退出方块世界后它们还挂着
+        if (voxelTopRight) voxelTopRight.style.display = want ? "flex" : "none"
       }
 
       // ============================================================
@@ -5643,6 +6871,8 @@ doc.addEventListener("pointerdown", onBuildDown)
         whPanel = wrap
       }
 
+      // 每节折叠状态：重绘时保留，别一点「放回」整个面板就跳回默认。
+      const secOpen = {}
       function renderWarehouses() {
         if (!whPanel) return
         try {
@@ -5652,14 +6882,36 @@ doc.addEventListener("pointerdown", onBuildDown)
             return
           }
           const w = vp.allWarehouses()
-          const sec = (title, body) => {
-            const d = doc.createElement("div")
-            const h = doc.createElement("div")
-            h.textContent = title
-            h.style.cssText = "font-weight:700;font-size:11px;letter-spacing:.4px;opacity:.7;margin-bottom:4px"
+          // 每一节都做成可折叠：<details> 自带展开/收拢，不用自己写状态。
+          // 默认展开（open），用户点标题才收——仓库通常是想看才打开。
+          // counts 传进来是为了在收起时还能看到「有几条」，否则收起来一片空白。
+          const sec = (title, body, counts) => {
+            const d = doc.createElement("details")
+            d.open = secOpen[title] !== false
+            d.style.cssText = "margin-bottom:6px"
+            // 用 ::marker 藏掉浏览器自带的小三角，换成 detail 的 ▸ / ▾
+            if (!doc.getElementById("oss-wh-sec-style")) {
+              const styleEl = doc.createElement("style")
+              styleEl.id = "oss-wh-sec-style"
+              styleEl.textContent = ".oss-wh-sec>summary::-webkit-details-marker{display:none}"
+                + ".oss-wh-sec>summary::marker{content:''}"
+                + ".oss-wh-sec:not([open])>summary:before{content:'▸ ';opacity:.6}"
+                + ".oss-wh-sec[open]>summary:before{content:'▾ ';opacity:.6}"
+              doc.head.appendChild(styleEl)
+            }
+            d.className = "oss-wh-sec"
+            const h = doc.createElement("summary")
+            h.textContent = title + (counts && counts.length ? "（" + counts.length + "）" : "（空）")
+            h.style.cssText = [
+              "font-weight:700", "font-size:11px", "letter-spacing:.4px", "opacity:.75",
+              "cursor:pointer", "list-style:none", "outline:none", "user-select:none",
+              "padding:1px 0",
+            ].join(";")
+            // 自己画箭头：details 默认的三角在不同内核里长得不一样。
+            h.addEventListener("click", () => { secOpen[title] = !d.open })
             const b = doc.createElement("div")
             b.innerHTML = body
-            b.style.cssText = "line-height:1.7;font-size:11px"
+            b.style.cssText = "line-height:1.7;font-size:11px;padding:3px 0 0 12px"
             d.append(h, b)
             return d
           }
@@ -5682,7 +6934,7 @@ doc.addEventListener("pointerdown", onBuildDown)
                 "' title='删除这张图纸' style='cursor:pointer;border:1px solid #e55a5a88;background:transparent;color:#e88;border-radius:6px;padding:0 6px;font-size:10px'>删</button>"
             }).join("<br>")
             : "<span style='opacity:.5'>空</span>"
-          whPanel.appendChild(sec("图纸仓库", bpRows))
+          whPanel.appendChild(sec("图纸仓库", bpRows, bps))
 
           // 3. 宏 —— 显示中文名 + 说明 + 参数名，不显示坐标
           // 用户明确要求：这个区域看到的是「人能看懂的东西」，
@@ -5702,7 +6954,7 @@ doc.addEventListener("pointerdown", onBuildDown)
                 "' title='删除这个宏' style='cursor:pointer;border:1px solid #e55a5a88;background:transparent;color:#e88;border-radius:6px;padding:0 6px;font-size:10px'>删</button>"
             }).join("<br>")
             : "<span style='opacity:.5'>空（AI 可以用 voxel_build 的 macroSave 存一个）</span>"
-          whPanel.appendChild(sec("宏仓库", mRows))
+          whPanel.appendChild(sec("宏仓库", mRows, ms))
 
           // 按钮代理
           whPanel.querySelectorAll("button[data-bp]").forEach((btn) => {
@@ -5837,14 +7089,16 @@ doc.addEventListener("pointerdown", onBuildDown)
 
         fetch(aiChannelUrl("-voxel-cmd"), { method: "GET", cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
-          .then((data) => {
+          .then(async (data) => {
             if (!data || !data.ok || !Array.isArray(data.commands)) { finish(false); return }
             finish(true)
             if (!data.commands.length) return
             for (const cmd of data.commands) {
               const ack = { id: cmd.id, ok: true, result: null }
               try {
-                ack.result = runAiCommand(cmd)
+                // 必须 await：游戏指令是异步的（要等按键生效再读状态）。
+                // 不 await 的话 Promise 会被 JSON 序列化成 {}，外面只能收到空对象。
+                ack.result = await runAiCommand(cmd)
               } catch (error) {
                 ack.ok = false
                 ack.result = { error: error && error.message ? error.message : String(error) }
@@ -5861,12 +7115,1226 @@ doc.addEventListener("pointerdown", onBuildDown)
           .catch(() => { finish(false) })
       }
 
+      // ---- 世界天气：把「晴 / 黄昏 / 浪大点」翻成引擎参数 ----
+      // 引擎没有「天气开关」，它按温度和湿度自己算雨雪。所以这里做的是
+      // 推动那几个输入，让天气自然地往那个方向走 ——
+      // 不是硬切，所以雨会渐小、云会渐散，看起来像天自己在变。
+      const SKY_PRESET = {
+        "晴":   { tempPos: 50, humidPos: 8,  cloudAmount: 20, cloudOpacity: 35, fogPos: 0,  lightning: false },
+        "阴":   { humidPos: 45, cloudAmount: 110, cloudOpacity: 75, fogPos: 15, lightning: false },
+        "雨":   { tempPos: 45, humidPos: 85, cloudAmount: 130, cloudOpacity: 85, fogPos: 25, lightning: false },
+        "雪":   { tempPos: 8,  humidPos: 80, cloudAmount: 120, cloudOpacity: 80, fogPos: 20, lightning: false },
+        "雾":   { humidPos: 70, fogPos: 85, cloudAmount: 60,  cloudOpacity: 60, lightning: false },
+        "雷雨": { tempPos: 55, humidPos: 92, cloudAmount: 145, cloudOpacity: 92, fogPos: 30, lightning: true, lightningFreq: 60 },
+      };
+      // 一天里几个时刻的 time 值（0 = 深夜，50 = 正午）
+      const TIME_PRESET = { "清晨": 20, "上午": 36, "中午": 50, "下午": 64, "黄昏": 78, "夜晚": 92 };
+      const TERRAIN_PRESET = {
+        "全部": { voxelVisible: true,  seaVisible: true,  groundVisible: true },
+        "方块": { voxelVisible: true,  seaVisible: false, groundVisible: false },
+        "海洋": { voxelVisible: false, seaVisible: true,  groundVisible: false },
+        "草原": { voxelVisible: false, seaVisible: false, groundVisible: true },
+        "无":   { voxelVisible: false, seaVisible: false, groundVisible: false },
+      };
+
+      function applyWorld(p) {
+        const patch = {};
+        const applied = [];
+
+        if (p.sky) {
+          const preset = SKY_PRESET[String(p.sky)];
+          if (!preset) return { error: "unknown sky: " + p.sky, allowed: Object.keys(SKY_PRESET) };
+          Object.assign(patch, preset);
+          applied.push("天空=" + p.sky);
+        }
+        if (p.timeOfDay !== null && p.timeOfDay !== undefined && p.timeOfDay !== "") {
+          const raw = p.timeOfDay;
+          const named = TIME_PRESET[String(raw)];
+          const value = named !== undefined ? named : Number(raw);
+          if (!Number.isFinite(value)) {
+            return { error: "unknown timeOfDay: " + raw, allowed: Object.keys(TIME_PRESET) };
+          }
+          patch.time = Math.max(0, Math.min(100, value));
+          // 自动昼夜循环会立刻覆盖手调的时间，所以调时间时顺手关掉它
+          patch.autoCycle = false;
+          applied.push("时间=" + raw);
+        }
+        if (p.sea !== null && p.sea !== undefined && p.sea !== "") {
+          const v = Number(p.sea);
+          if (!Number.isFinite(v)) return { error: "sea must be a number 0-100" };
+          patch.sea = Math.max(0, Math.min(100, v));
+          applied.push("海浪=" + patch.sea);
+        }
+        if (p.terrain) {
+          const preset = TERRAIN_PRESET[String(p.terrain)];
+          if (!preset) return { error: "unknown terrain: " + p.terrain, allowed: Object.keys(TERRAIN_PRESET) };
+          Object.assign(patch, preset);
+          applied.push("地形=" + p.terrain);
+        }
+
+        if (!Object.keys(patch).length) {
+          return { error: "nothing to change; pass at least one of sky / timeOfDay / sea / terrain" };
+        }
+        // by="ai" —— 这条路本来就是为了让 AI 调参而留的（见 commitLive 的注释）。
+        commitLive(patch, "ai");
+        return { ok: true, applied, keys: Object.keys(patch) };
+      }
+
+      // 把当前天气/时间/海面读成一句人能听懂的话。
+      // 温度滑杆 0..100 ↔ -20..40°C（见 tempAt），0°C 在位置 20。
+      function readWorldNow() {
+        try {
+          const s = readSettings() || {};
+          const tempC = -20 + 60 * (Number(s.tempPos) || 0) / 100;
+          const humid = Number(s.humidPos) || 0;
+          // 用和引擎同一套口径描述形态：冷了下雪，湿了下雨
+          let shape = "无降水";
+          if (humid >= 70) shape = tempC < 0 ? "雪" : "雨";
+          else if (humid >= 45) shape = "阴";
+          const hour = Math.round((Number(s.time) || 0) / 100 * 24);
+          return {
+            天气: shape,
+            云量: Number(s.cloudAmount) || 0,
+            温度: Math.round(tempC) + "°C",
+            湿度: humid,
+            雾: Number(s.fogPos) || 0,
+            时间: String(hour).padStart(2, "0") + "点",
+            昼夜自走: !!s.autoCycle,
+            海面: Number(s.sea) || 0,
+            方块: !!s.voxelVisible,
+            海洋: !!s.seaVisible,
+            草原: !!s.groundVisible,
+          };
+        } catch (error) {
+          return { error: "read settings failed" };
+        }
+      }
+
+      // ╔══════════════════════════════════════════════════════════════════╗
+      // ║  游戏模块 · AI 接口 · 开始                                        ║
+      // ║                                                                  ║
+      // ║  区块一：AI 怎么读游戏、怎么操作游戏（applyGame，约 460 行）        ║
+      // ║  区块二：游戏窗口的 UI 挂载（makeBomberman / GAMES，约 130 行）     ║
+      // ║                                                                  ║
+      // ║  改游戏只需要看这两个区块。搜索 "游戏模块" 可快速跳转。             ║
+      // ║  游戏本体与策略在 static/games/，不在这里。                        ║
+      // ╚══════════════════════════════════════════════════════════════════╝
+      async function applyGame(p) {
+        const act = String(p.act || "");
+
+        // 原版暴露的是 __bomberSnapshot
+        const hasSnapshot = typeof win.__bomberSnapshot === "function";
+        const phaserGame = win.__bomberGame;
+
+        // ╔══════════════════════════════════════════════════════════════════╗
+        // ║  火力保底 —— 可玩性的地基                                         ║
+        // ╚══════════════════════════════════════════════════════════════════╝
+        //
+        // 原版 ExplosionGroup._explosionLength 默认 0：炸弹**只炸自己脚下那一格**。
+        // 后果不是「弱」，是「无解」：
+        //   砖墙炸不开 → 门埋在砖下，永远露不出来 → 这一关根本通不了；
+        //   敌人只有正好站在炸弹格里才会被炸到 → 一分也拿不到；
+        //   而第 1 关地图上的道具是 BOMB_UP（加雷数，不加火力），连自救的路都堵死。
+        //
+        // 实测证据（本次改动前，第 1 关）：
+        //   在 (5,5) 放雷、退到 (2,5) 等 3.5 秒 → 相邻格 (6,5) 的砖墙仍在；
+        //   128 拍、96 格移动、15 颗雷 → 得分 0，砖墙一块没掉。
+        //
+        // 这里只做一件事：**当前火力为 0 时才补到 MIN_FIREPOWER 格**（经典起始火力 1 格）。
+        // 吃过火力道具（fire-up 每颗 +1）之后完全不干预，进阶路线还是原来的。
+        const MIN_FIREPOWER = 1;
+        const bomberScene = () => {
+          try { return phaserGame.scene.getScene("Game"); } catch (e) { return null; }
+        };
+        // 只在「为 0」时写，所以可以随便调；有过火力道具的局不会被拉回 1
+        const ensureFirepower = (sc) => {
+          const s = sc || bomberScene();
+          try {
+            const eg = s?._bombGroup?.explosionGroup;
+            if (eg && !(eg.explosionLength > 0)) eg.explosionLength = MIN_FIREPOWER;
+          } catch (e) { /* 读不到就放过，不能让读状态失败 */ }
+          return s;
+        };
+
+        // 窗口没开就自己打开
+        let windowOpen = false;
+        try {
+          windowOpen = typeof gameOpen === "boolean" ? gameOpen : !!(gameWin && gameWin.style.display !== "none");
+        } catch (error) { windowOpen = false; }
+
+        // 只有在「实例不存在」时才重新打开。
+        // 之前是 !phaserGame || !windowOpen —— 每次调用都 openGame，
+        // 把正在跑的游戏重建掉，所以永远停在「正在打开」，场景也一直重来。
+        if (!phaserGame) {
+          try {
+            const def = (typeof GAMES !== "undefined" ? GAMES : []).find((x) => x.id === "bomberman");
+            if (def && typeof openGame === "function") openGame(def);
+          } catch (error) { /* 打不开就报错 */ }
+          return {
+            ok: false,
+            opening: true,
+            error: "炸弹人正在打开（Phaser 加载需要 2~3 秒）",
+            hint: "过 3 秒再调 act=state。",
+          };
+        }
+
+        // 窗口被关了但实例还在：只把窗口打开，不重建游戏
+        if (!windowOpen) {
+          try {
+            if (typeof setGameOpen === "function") {
+              gameTitle.textContent = "炸弹人";
+              setGameOpen(true);
+            }
+          } catch (error) { /* ignore */ }
+        }
+
+        if (act === "state") {
+          try {
+            if (!hasSnapshot) {
+              // 桥还没装上：游戏可能还停在主菜单
+              const scenes = (phaserGame.scene?.getScenes?.(true) || [])
+                .map((sc) => sc.sys?.settings?.key).join(",");
+              return {
+                ok: false,
+                error: "状态桥还没就绪",
+                currentScene: scenes || "(无活动场景)",
+                hint: scenes.includes("MainMenu")
+                  ? "游戏停在主菜单。用 act=start 进入关卡。"
+                  : "等几秒再试；若一直如此，说明 Phaser 没启动。",
+              };
+            }
+            // 读状态前先把火力保底补上：AI 第一眼看到的就该是「能炸开砖」的那个世界
+            const scNow = ensureFirepower();
+            let stateText = String(win.__bomberSnapshot());
+            // 火力和雷上限是爆炸判定的两个根参数，原版状态文本里没有。
+            // 补一行放在「══ 关卡 ══」之前：老解析器读到不认识的行走 else 分支，不受影响。
+            try {
+              const eg = scNow?._bombGroup?.explosionGroup;
+              const bg = scNow?._bombGroup;
+              if (eg && typeof eg.explosionLength === 'number') {
+                const fp = eg.explosionLength;
+                const mb = (bg && typeof bg.maxAmountBombs === 'number') ? bg.maxAmountBombs : '?';
+                // 归一标注：让 AI 看到「这两个字段名的值一致、来自同一个源」，
+                // 不再有「读 fire 还是 firepower 哪个对」的疑问。
+                stateText = stateText.replace(
+                  '══ 关卡 ══',
+                  '  火力 ' + fp + ' 格   雷上限 ' + mb +
+                  '\n  归一: fire=' + fp + ' firepower=' + fp + ' bombLimit=' + mb + ' maxBombs=' + mb + '\n══ 关卡 ══'
+                );
+              }
+            } catch (e) { /* 补不上就用原文本 */ }
+            // 决策依据：策略每拍可写 window.__bmDecision，state 末尾拼一行，
+            // 让 AI 一眼看到「这一拍为什么这么决策」—— 这是迭代提速五倍的那个出口。
+            if (typeof win.__bmDecision === 'string' && win.__bmDecision) {
+              stateText += '\n  决策: ' + win.__bmDecision;
+            }
+            // 旁路探针：脚本 dump 任意诊断文本（如 st 的字段结构）写 window.__bmProbe，
+            // 不走 dir，不会崩。这里原样带出，给蜗牛一个「看内部」的通道。
+            if (typeof win.__bmProbe === 'string' && win.__bmProbe) {
+              stateText += '\n  探针: ' + win.__bmProbe;
+            }
+            const out = { ok: true, text: stateText };
+            // 有 bot 在跑就把它的日志带上 —— 一次调用就能看到「它在干什么」，
+            // 不用再单独查一遍日志。
+            if (win.__bomberBot && Array.isArray(win.__bomberBot.log)) {
+              out.bot = { running: true, log: win.__bomberBot.log.slice(-10) };
+            }
+            return out;
+          } catch (error) {
+            return { error: "读状态失败: " + (error && error.message ? error.message : error) };
+          }
+        }
+
+        // 进关卡：原版停在主菜单，要手动 start Game 场景
+        if (act === "start") {
+          try {
+            const stage = Number(p.stage) || 1;
+            // IGameInitialStage 的完整字段（少一个 MapManager 就会崩）：
+            //   stage / lives / time / status / totalScore / stageScore / powerUps
+            // status 用原版枚举的 'new'，powerUps 空数组表示没有任何道具
+            phaserGame.scene.start("Game", {
+              stage: stage,
+              lives: 3,
+              time: 200,
+              status: "new",
+              totalScore: 0,
+              stageScore: 0,
+              powerUps: [],
+            });
+            return { ok: true, note: "已请求进入第 " + stage + " 关，3 秒后再读 state" };
+          } catch (error) {
+            return { error: "进关失败: " + (error && error.message ? error.message : error) };
+          }
+        }
+
+        // ═══ 浏览器内的游戏循环 ═══
+        //
+        // 之前每一步都靠我调工具：一次往返 2~5 秒，而游戏是 60fps。
+        // 差 30 倍，那不叫玩游戏，叫打电话报坐标。
+        //
+        // 现在把循环搬进页面：每 120ms 跑一拍，自己在页面里决策和执行。
+        // 我只负责「写策略」和「看结果」两次介入。
+
+        const parseState = (text) => {
+          const o = {
+            col: 0, row: 0, px: 0, py: 0,
+            dx: 0, dy: 0, aligned: true,   // 到格中心的偏差 + 是否对齐
+            inDanger: false,               // 我是否在炸弹爆炸范围内
+            canGo: [], blocked: [],        // 现在能往哪走（游戏算好的，不用读图猜）
+            around: {},                    // 四个方向各是什么：空地/砖/门/道具/敌人/炸弹/界外
+            facing: 'idle', speed: 0,
+            // 火力 / 雷上限：同时给两套字段名，任何脚本读哪个都能拿到。
+            //   fire     == firepower   （爆炸半径，格）
+            //   bombLimit == maxBombs   （最多能同时放几颗雷）
+            // 这样早前 scripts/ 那套（读 fire/bombLimit）和 ai/ 那套（读 firepower/maxBombs）
+            // 都能跑，谁也不许再因为「字段名猜错」而拿到 undefined。
+            fire: 0, firepower: 0, bombLimit: 0, maxBombs: 0,
+            stage: 0, lives: 0, time: 0, stageScore: 0, totalScore: 0,
+            powers: [], enemies: [], bombs: [], door: null, powerUp: null,
+            grid: [],
+          };
+          const lines = String(text || '').split('\n');
+          let inGrid = false;
+          for (const raw of lines) {
+            const l = raw.trimEnd();
+            const m = l.match(/格子 \((\d+),(\d+)\)\s+像素 \((\d+),(\d+)\)/);
+            if (m) { o.col = +m[1]; o.row = +m[2]; o.px = +m[3]; o.py = +m[4]; continue; }
+            // ⚠ 带编号的行必须放在通用正则「之前」解析：
+            //   敌人行里的 [速度30 奖励100] 会被下面的 `速度 (\d+)` 抢先匹配，
+            //   导致敌人行被当成速度行吃掉，enemies 永远是 0（日志里的「敌0」）。
+            //   炸弹行同理。所以这两条提到最前面。
+            const en = l.match(/^\s*(\d+)\.\s+(\w+)\((\d+),(\d+)\)\s*朝(\S+)\s+(\S+)/);
+            if (en) { o.enemies.push({ i: +en[1], kind: en[2], col: +en[3], row: +en[4], dir: en[5], moving: en[6] === '动' }); continue; }
+            const bm = l.match(/^\s*(\d+)\.\s+\((\d+),(\d+)\)\s*剩余(\S+)/);
+            if (bm) { o.bombs.push({ i: +bm[1], col: +bm[2], row: +bm[3], left: bm[4] }); continue; }
+            const dz = l.match(/我在危险格:\s*(\S+)/);
+            if (dz) { o.inDanger = dz[1] === '是'; continue; }
+            // 周围: right(空地) left(砖) up(界外) down(道具)
+            // 每个方向带类型，AI 一眼判断「走过去」还是「炸开」。
+            const cg = l.match(/周围:\s*(.+)$/);
+            if (cg) {
+              o.around = {};
+              o.canGo = [];
+              o.blocked = [];
+              cg[1].split(/\s+/).forEach((tok) => {
+                const mm = tok.match(/^(\w+)\((.+)\)$/);
+                if (!mm) return;
+                const dir = mm[1], kind = mm[2];
+                o.around[dir] = kind;
+                const walkable = (kind === '空地' || kind === '道具' || kind === '门已开');
+                if (walkable) o.canGo.push(dir); else o.blocked.push(dir);
+              });
+              continue;
+            }
+            // 偏差：到格中心的像素距离。dx/dy 决定会不会卡墙，aligned 是对齐判定。
+            const dv = l.match(/偏差 \((-?\d+),(-?\d+)\)\s+(\S+)/);
+            if (dv) { o.dx = +dv[1]; o.dy = +dv[2]; o.aligned = dv[3] === '已对齐'; continue; }
+            const f = l.match(/朝向 (\S+)/);
+            if (f) { o.facing = f[1]; continue; }
+            const sp = l.match(/速度 (\d+)/);
+            if (sp) { o.speed = +sp[1]; continue; }
+            const fpw = l.match(/火力 (\d+) 格/);
+            if (fpw) { o.firepower = +fpw[1]; o.fire = +fpw[1]; continue; }
+            const mb = l.match(/雷上限 (\d+)/);
+            if (mb) { o.maxBombs = +mb[1]; o.bombLimit = +mb[1]; continue; }
+            const lv = l.match(/第 (\d+) 关\s+状态/);
+            if (lv) { o.stage = +lv[1]; continue; }
+            const li = l.match(/命 (\d+)\s+本关分数 (\d+)\s+总分 (\d+)/);
+            if (li) { o.lives = +li[1]; o.stageScore = +li[2]; o.totalScore = +li[3]; continue; }
+            const tm = l.match(/剩余时间 (\d+)/);
+            if (tm) { o.time = +tm[1]; continue; }
+            const pu = l.match(/道具: (.+)/);
+            if (pu && o.powers.length === 0) { o.powers = pu[1] === '无' ? [] : pu[1].split(' '); continue; }
+            const dd = l.match(/门 \((\d+),(\d+)\)\s+(\S+)/);
+            if (dd) { o.door = { col: +dd[1], row: +dd[2], revealed: dd[3].includes('露出') }; continue; }
+            const pd = l.match(/道具 \((\d+),(\d+)\)/);
+            if (pd) { o.powerUp = { col: +pd[1], row: +pd[2] }; continue; }
+            if (l.includes('地图 (') && l.includes('以我为中心')) { inGrid = true; continue; }
+            if (inGrid) {
+              const rowText = raw.replace(/^\s{2}/, '');
+              if (rowText && /^[*bEo#█D\+X. ]+$/.test(rowText)) o.grid.push(rowText);
+            }
+          }
+          return o;
+        };
+
+        const startBot = (name, tickMs) => {
+          if (win.__bomberBot) win.__bomberBot.stop();
+          const fn = win.__bomberDecide;
+          if (typeof fn !== 'function') {
+            return { error: '页面里没有策略函数 __bomberDecide' };
+          }
+          // 一拍 = 走一格。一格 533ms，所以间隔必须 ≥ 533，
+          // 但也不能留太多余量：600ms 的话每格会多停 67ms，看起来就是走一格顿一下。
+          // 550ms = 533ms 走路 + 17ms 换手，肉眼是连续的。
+          const interval = Math.max(540, Math.min(1000, tickMs || 550));
+          const log = [];
+          let ticks = 0;
+          let lastPos = '';
+          // 上一拍的执行记录，每拍作为 st.last 交给策略 —— 这是「反馈层」
+          let lastAction = { dir: null, bomb: false, moved: false, from: null, to: null, pos: null, stuckCount: 0, result: '' };
+          // 死亡检测：比较相邻两拍的命数和关卡
+          let prevLives = null;
+          let prevStage = null;
+          let idleTicks = 0;      // 策略连续返回 null 的拍数（僵住检测）
+
+          // 开始一局采样：这局到底走了多少格、放了几颗炸弹、死了几次、得了多少分。
+          // 采样器只读不写，不影响游戏行为。
+          try {
+            if (win.__bmSampler && typeof win.__bmSampler.begin === 'function') {
+              win.__bmSampler.begin();
+              win.__bmSampler.last = null;
+            }
+          } catch (e) { /* 采样器没加载也能跑 */ }
+
+          const getSc = () => { try { return phaserGame.scene.getScene('Game'); } catch (e) { return null; } };
+
+          // ═══ 控制方案 ═══
+          //
+          // 本地化改造后，Player 内部有 aiDirection 分支（见原版 Player.ts 的
+          // addControlsListener）。外部只设一次方向，游戏主循环自己跑物理。
+          //
+          // 不再需要：推帧 / 劫持 scene.update / 模拟按键。
+          // 那些是「改不了源码时」的绕行方案，现在源码在手，全部删掉。
+          const DIR_KEYS = ['up', 'down', 'left', 'right'];
+          win.__bmBotDir = null;
+
+          const applyAction = (act2) => {
+            const sc = getSc();
+            const pl = sc?._player;
+            if (!pl || !pl.body) return 'no-player';
+
+            // 停止：交还键盘控制
+            if (!act2) {
+              win.__bmBotDir = null;
+              try { pl.aiDirection = null; } catch (e) { /* 忽略 */ }
+              return '停';
+            }
+
+            // 宽松取值：dir / direction / move 都认。
+            const d = act2.dir || act2.direction || act2.move || null;
+            if (!d) {
+              return '不认:' + JSON.stringify(act2).slice(0, 60);
+            }
+            // 非法方向别崩：把它当探针记到 __bmProbe，让蜗牛能 dump 而不触发异常。
+            // 之前蜗牛想 dump st 结构只能往 dir 塞非方向字符串，一塞就被当方向用、崩成
+            // "Cannot read properties of undefined"。现在非法值走探针通道，不动角色。
+            if (DIR_KEYS.indexOf(d) < 0) {
+              try { win.__bmProbe = '非方向值被忽略: ' + String(d).slice(0, 200); } catch (e) { /* 忽略 */ }
+              return '方向不认(已忽略):' + d;
+            }
+
+            // ═══ 放炸弹（先放，再走）═══
+            //
+            // 引信 3 秒，先放后撤才是正确的放雷姿势。
+            // 坐标取 _lastTilePassedPosition（脚下这一格），不是 pl.x/pl.y（精灵左上角）。
+            // 直接调 _bombGroup.putBomb：Player.addControlsListener 里方向命中就 return，
+            // 「按住方向 + 放炸弹」在同一次 update 里永远走不到炸弹分支。
+            let bombMsg = '';
+            if (act2.bomb) {
+              try {
+                const bg = pl._bombGroup;
+                const pos = pl._lastTilePassedPosition;
+                if (bg && typeof bg.putBomb === 'function' && pos) {
+                  const before = (bg.getChildren?.() || []).length;
+                  bg.putBomb(pos.x, pos.y);
+                  const after = (bg.getChildren?.() || []).length;
+                  bombMsg = after > before ? ' 炸弹' : ' 炸弹被拒';
+                } else bombMsg = ' 炸弹入口缺失';
+              } catch (e) { bombMsg = ' 炸弹异常'; }
+            }
+
+            // ═══ 移动：纯速度模式，不硬拽 ═══
+            //
+            // aiDirection 是「持续方向」：设一次，角色就朝那个方向按 150px/s
+            // 一路走下去，跨过多格，直到下一拍策略改方向。方向不变 = 连续平滑移动。
+            //
+            // 之前「一顿一顿」的真凶：每拍开头用 setPosition 把 body.center 硬拽到
+            // 格心（最多瞬移 80px），再设速度 —— 每 550ms 瞬移一次，一跳一跳。
+            // gotoCell 也不对：它一次只走一格（533ms），550ms 拍内到不了格心，
+            // 下一拍 st.col（round 像素）已经跳变，于是重复设目标、来回。
+            //
+            // 正确做法：只在「转向」或「撞墙停半格」时才对齐，其余时间交给物理连续走。
+            // 对齐只做最小修正（把人摆回最近的格心），不做跨格瞬移。
+            const DIRMAP = { up: 'up', down: 'down', left: 'left', right: 'right' };
+
+            // 转向时（方向变了）：先把人精确摆到最近的格心，否则斜着蹭出去会卡
+            try {
+              const b = pl.body;
+              const cx = b.center.x, cy = b.center.y;
+              const col = Math.round((cx - 60) / 80);
+              const row = Math.round((cy - 120) / 80);
+              const tx = 60 + col * 80, ty = 120 + row * 80;
+              const dx = tx - cx, dy = ty - cy;
+              // 只在「确实不在格心、且偏差不超过一格」时做一次最小对齐。
+              // 超过一格说明正在跨格移动，不该打断（打断就是瞬移）。
+              if ((Math.abs(dx) > 1 || Math.abs(dy) > 1) &&
+                  Math.abs(dx) <= 40 && Math.abs(dy) <= 40) {
+                pl.setPosition(pl.x + dx, pl.y + dy);
+                if (typeof b.updateFromGameObject === 'function') b.updateFromGameObject();
+                b.velocity.x = 0; b.velocity.y = 0;
+                try { pl._lastTilePassedPosition = { x: tx, y: ty }; } catch (e) { /* 忽略 */ }
+              }
+            } catch (e) { /* 对齐失败就照常走 */ }
+
+            // 持续方向：交给游戏主循环，物理自己跨格
+            pl.aiDirection = d;
+            try {
+              const ck = pl._controlsManager && pl._controlsManager.cursorKeys;
+              if (ck) for (const k of DIR_KEYS) { if (ck[k]) ck[k].isDown = false; }
+            } catch (e) { /* 忽略 */ }
+            return d + bombMsg;
+          };
+
+          const timer = win.setInterval(() => {
+            const sc = getSc();
+            if (!sc || !win.__bomberSnapshot) return;
+            // 每拍补一次火力保底（换关 / 死后重开都会重建场景，火力会回到 0）
+            ensureFirepower(sc);
+            let st;
+            try { st = parseState(win.__bomberSnapshot()); }
+            catch (e) { log.push('解析失败: ' + e.message); return; }
+
+            // 逐帧采样：外部工具读一次要 2~5 秒，炸弹早爆了。
+            // 采样必须在页面里每拍做，否则「判断通道」没有原料。
+            try { if (win.__bmSampler && win.__bmSampler.running()) win.__bmSampler.tick(); } catch (e) { /* 采样失败不影响游戏 */ }
+
+            if (st.lives <= 0) {
+              log.push('游戏结束，分数 ' + st.totalScore);
+              win.clearInterval(timer);
+              win.__bomberBot = null;
+              return;
+            }
+
+            // ═══ 死亡明说 ═══
+            //
+            // 这个游戏死掉会自动重开（命重置、关卡归零），
+            // 光看「命 <= 0」永远抓不到。死有三个可观测信号：
+            //   ① 命比上一拍少 —— 这一拍刚死、命 -1（最直接）
+            //   ② 命比上一拍多 —— 死后重开、命恢复到满（重开信号）
+            //   ③ 关卡比上一拍小 —— 死后重开、回到第 0 关（重开信号）
+            //
+            // 之前只认 ②③，漏了 ①：命 3→2 这个「还在掉、没重开」的瞬间不记录，导致死亡漏报。
+            if (prevLives !== null && st.lives < prevLives) {
+              const d = { died: true, at: (st.col + ',' + st.row), livesAfter: st.lives, stage: st.stage };
+              win.__bmLastDeath = d;
+              log.push('你死了 —— 命 ' + prevLives + ' → ' + st.lives + '，位置 ' + st.col + ',' + st.row);
+            } else if (prevLives !== null && st.lives > prevLives) {
+              const d = { died: true, at: (st.col + ',' + st.row), livesAfter: st.lives, stage: st.stage };
+              win.__bmLastDeath = d;
+              log.push('你死了 —— 重开第 ' + st.stage + ' 关，命恢复到 ' + st.lives);
+            } else if (prevStage !== null && st.stage < prevStage) {
+              const d = { died: true, at: (st.col + ',' + st.row), livesAfter: st.lives, stage: st.stage };
+              win.__bmLastDeath = d;
+              log.push('你死了 —— 重开第 ' + st.stage + ' 关');
+            }
+            prevLives = st.lives;
+            prevStage = st.stage;
+
+            let action = null;
+            // ═══ 反馈层：把上一拍的执行结果交给策略 ═══
+            // 之前最大的缺口：策略输出 down，但不知道 down 有没有生效，
+            // 于是一直重复同一个失败的动作（实测 (3,0) 连按 4 次 down 不动）。
+            st.last = lastAction;
+            try { action = fn(st); }
+            catch (e) {
+              log.push('策略报错: ' + (e && e.message ? e.message : e));
+              return;
+            }
+
+            // 策略返回 null = 这一拍什么都不做 = 僵住。
+            // 不拦下来，但要记一笔 —— 否则「停了 7 拍」这种问题永远查不到。
+            if (!action) {
+              idleTicks += 1;
+              if (idleTicks === 3 || idleTicks % 10 === 0) {
+                // 带上策略自己留下的「为什么不动」—— 没有就明说「没解释」。
+                const whyNull = (typeof win.__bmReason === 'string' && win.__bmReason)
+                  ? win.__bmReason : '（策略没说为什么）';
+                log.push('⚠ 策略连续 ' + idleTicks + ' 拍返回 null（僵住），位置 ' +
+                         st.col + ',' + st.row + '，可走 ' + ((st.canGo || []).join('/') || '无') +
+                         '，原因: ' + whyNull);
+              }
+            } else {
+              idleTicks = 0;
+            }
+
+            const done = applyAction(action);
+            ticks += 1;
+            const pos = st.col + ',' + st.row;
+
+            // 记录本拍动作，下一拍作为 st.last 交给策略
+            const wantDir = action ? (action.dir || action.direction || action.move || null) : null;
+            const moved = lastAction.pos !== null && lastAction.pos !== pos;
+            lastAction = {
+              dir: wantDir,
+              bomb: !!(action && action.bomb),
+              moved: moved,
+              from: lastAction.pos,
+              to: pos,
+              pos: pos,
+              stuckCount: moved ? 0 : (lastAction.stuckCount + 1),
+              result: done,
+            };
+
+            if (ticks % 8 === 1 || pos !== lastPos) {
+              // 策略的分支标注（plan/skill）和决策依据（reason）都打出来，
+              // 让 AI 一眼看到「脚本在想什么」，不用靠动没动去反推。
+              const branch = (action && action.plan) ? '[' + action.plan + ']'
+                           : (action && action.skill) ? '[' + action.skill + ']' : '';
+              const rsn = (typeof win.__bmReason === 'string' && win.__bmReason) ? ' ' + win.__bmReason : '';
+              const prb = (typeof win.__bmProbe === 'string' && win.__bmProbe) ? ' 探针=' + win.__bmProbe : '';
+              log.push(`t${ticks} (${st.col},${st.row}) 分${st.stageScore} 敌${st.enemies.length}${branch} -> ${done}${rsn}${prb}`);
+              if (log.length > 80) log.shift();
+            }
+            lastPos = pos;
+          }, interval);
+
+          win.__bomberBot = {
+            stop: () => {
+              win.clearInterval(timer);
+              // 停止时交还键盘控制，否则角色会沿最后一个方向一直走
+              win.__bmBotDir = null;
+              try {
+                const sc = getSc();
+                if (sc && sc._player) sc._player.aiDirection = null;
+              } catch (e) { /* 场景可能已销毁 */ }
+              // 停止时把这一局的采样摘要算出来 —— 这是「这局到底怎么样」的答案
+              try {
+                if (win.__bmSampler && win.__bmSampler.running()) {
+                  win.__bmSampler.last = win.__bmSampler.summary();
+                  log.push('摘要: ' + JSON.stringify(win.__bmSampler.last));
+                }
+              } catch (e) { log.push('摘要失败: ' + (e && e.message ? e.message : e)); }
+              log.push('已停止');
+            },
+            log,
+          };
+          return { ok: true, note: '循环已在页面里跑起来，每 ' + interval + 'ms 一拍', log: log.slice(-3) };
+        };
+
+        if (act === 'runBot') {
+          const name = p.name ? String(p.name) : 'inline';
+          // files：逗号分隔按顺序加载多个脚本，最后一个必须挂 window.__bomberDecide。
+          // 例：files="scripts/bm-engine.js,scripts/bm-skills.js,scripts/bomber-main.js"
+          // 这样 engine/skills/bot 分层能真正落盘分开，不用全塞进一个文件。
+          const files = p.files ? String(p.files) : '';
+
+          // 元工具加载：采样器是「判断通道」的基础设施，跑策略前必须先就位。
+          // 加载失败也继续（策略还能跑，只是没有分数），但要在日志里说清楚。
+          const ensureSampler = () => new Promise((resolve) => {
+            if (win.__bmSampler && win.__bmSampler.ready) { resolve(true); return; }
+            const s = doc.createElement('script');
+            s.src = '/dsh-weather-sandbox/games/harness/sampler.js?t=' + Date.now();
+            s.onload = () => resolve(!!(win.__bmSampler && win.__bmSampler.ready));
+            s.onerror = () => resolve(false);
+            doc.head.appendChild(s);
+          });
+
+          const loadScript = (src) => new Promise((resolve) => {
+            const tag = doc.createElement('script');
+            tag.src = src;
+            tag.onload = () => resolve(true);
+            tag.onerror = () => resolve(false);
+            doc.head.appendChild(tag);
+          });
+
+          // 默认 550ms：一格 533ms，留 17ms 换手。
+          // 低于 533ms 人还没走到格心就被下一条指令打断，格子坐标永远不变（踩过的坑）。
+          const tick = Number(p.tick) || 550;
+
+          if (name === 'inline' && !files) return startBot('inline', tick);
+
+          (async () => {
+            const samplerOk = await ensureSampler();
+            if (!samplerOk) {
+              win.__bomberBot = { stop: () => {}, log: ['采样器加载失败 —— 这一局不会出分数'] };
+            }
+
+            // ═══ 加载顺序：底座 → 所有技能 → 策略 ═══
+            //
+            // 技能体系放在 bomberman/ai/ 下，因为它只服务这一款游戏。
+            // 顺序不能乱：技能要用 base.js 里的函数，策略要用技能。
+            //
+            // 名字里带路径（含 '/'）就按原样加载，否则还是旧的 scripts/ 规则 ——
+            // 这样老的 bot-v5.js 之类还能继续跑，不用一次性全改。
+            const BASE = '/dsh-weather-sandbox/games/';
+            const stamp = '?t=' + Date.now();
+            const fail = (msg) => {
+              const prev = win.__bomberBot;
+              win.__bomberBot = { stop: () => {}, log: (prev ? prev.log : []).concat([msg]) };
+            };
+
+            // ═══ files 参数：逗号分隔，按顺序加载，最后一个挂 decide ═══
+            if (files) {
+              const list = files.split(',').map((s) => s.trim()).filter(Boolean);
+              if (!list.length) { fail('files 为空'); return; }
+              for (let i = 0; i < list.length; i++) {
+                const rel = list[i];
+                const src = (rel.indexOf('/') >= 0) ? (BASE + rel + stamp)
+                                                   : ('/dsh-weather-sandbox/games/scripts/' + rel + stamp);
+                const ok = await loadScript(src);
+                if (!ok) { fail('加载失败[' + (i + 1) + '/' + list.length + ']: ' + rel); return; }
+              }
+              // 诊断：加载完先看三个窗口变量到底挂上没，别让 AI 猜为什么没 decide
+              const diag = {
+                BM: typeof win.BM,
+                SKILLS: typeof win.SKILLS,
+                decide: typeof win.__bomberDecide,
+              };
+              if (typeof win.__bomberDecide !== 'function') {
+                fail('加载完但 __bomberDecide 未挂上; 诊断=' + JSON.stringify(diag) +
+                     '; 已加载=' + list.join(','));
+                return;
+              }
+              const r = startBot(list[list.length - 1], tick);
+              if (r.error) {
+                win.__bomberBot = { stop: () => {}, log: [(samplerOk ? '' : '采样器失败; ') + '启动失败: ' + r.error] };
+              }
+              return;
+            }
+
+            if (name.indexOf('/') >= 0) {
+              // 1. 底座
+              const okBase = await loadScript(BASE + 'bomberman/ai/engine/base.js' + stamp);
+              if (!okBase) { fail('底座 engine/base.js 加载失败'); return; }
+
+              // 2. 所有技能（按需加载，先扫一遍目录是不行的 —— 静态站没有目录列表，
+              //    所以用一份显式清单。加新技能要在这里登记，否则不会被加载）
+              const SKILLS = ['flee'];
+              for (const s of SKILLS) {
+                await loadScript(BASE + 'bomberman/ai/skills/' + s + '.js' + stamp);
+              }
+
+              // 3. 策略
+              const ok = await loadScript(BASE + name + stamp);
+              if (!ok) { fail('策略加载失败: ' + name); return; }
+            } else {
+              const ok = await loadScript('/dsh-weather-sandbox/games/scripts/' + name + stamp);
+              if (!ok) { fail('策略脚本加载失败: ' + name); return; }
+            }
+
+            const r = startBot(name, tick);
+            if (r.error) {
+              win.__bomberBot = { stop: () => {}, log: [(samplerOk ? '' : '采样器失败; ') + '启动失败: ' + r.error] };
+            }
+          })();
+
+          return { ok: true, note: '正在加载采样器 + 策略 ' + name };
+        }
+
+        if (act === 'stopBot') {
+          if (win.__bomberBot) win.__bomberBot.stop();
+          // 清掉上一策略留下的决策/原因是脏输出 —— 否则停 bot 后 state 仍显示旧脚本的「决策」行
+          try { win.__bmDecision = ''; win.__bmReason = ''; } catch (e) { /* 忽略 */ }
+          return { ok: true, note: '已停止' };
+        }
+
+        if (act === 'botLog') {
+          return {
+            ok: true,
+            running: !!win.__bomberBot,
+            log: win.__bomberBot ? win.__bomberBot.log.slice(-25) : [],
+          };
+        }
+
+        // 读这一局的采样摘要 —— 「判断通道」的出口。
+        // 有 last 就返回上次 stop 算好的；还在跑就现场取一份 peek。
+        if (act === 'botSummary') {
+          try {
+            const s = win.__bmSampler;
+            if (!s) return { ok: false, error: '采样器没加载' };
+            // 脚本自己记的统计：如果脚本挂了 __bomberStats()（函数）或 __bomberStats（对象），
+            // 也一起 dump 出来 —— 这是蜗牛闭环比分「炸中几个/白炸几个」的唯一通道。
+            let scriptStats = null;
+            try {
+              if (typeof win.__bomberStats === 'function') scriptStats = win.__bomberStats();
+              else if (win.__bomberStats && typeof win.__bomberStats === 'object') scriptStats = win.__bomberStats;
+              else if (typeof win.__bmStats === 'function') scriptStats = win.__bmStats();
+              else if (win.__bmStats && typeof win.__bmStats === 'object') scriptStats = win.__bmStats;
+            } catch (e) { scriptStats = null; }
+            const out = {
+              ok: true,
+              running: !!s.running(),
+              summary: s.last || null,
+              peek: s.running() ? s.peek() : null,
+              scriptStats,
+            };
+            return out;
+          } catch (e) {
+            return { ok: false, error: '读摘要失败: ' + (e && e.message ? e.message : e) };
+          }
+        }
+
+        // 原版在 update() 里读 cursorKeys.方向.isDown。
+        // 所以这里直接改那个标志位 = 按住方向键，跑几帧再松开。
+        // 不能用 kb.emit —— Phaser 的 keyboard 插件没有 emit。
+        const KEYNAME = { up: "up", down: "down", left: "left", right: "right" };
+
+        const getScene = () => {
+          try {
+            return phaserGame.scene.getScene("Game");
+          } catch (e) { return null; }
+        };
+
+        // ═══ 走 N 格 ═══
+        //
+        // AI 思考的单位是「格」，不是「毫秒」。让它自己算按多久是错位的抽象
+        // （跟人用摇杆走一步 和 让手柄左移 300ms 的区别一样）。
+        // 所以这里给 AI 的接口是 tiles，内部把它翻译成按键时长。
+        //
+        // 实现要点：
+        //   1. 时间戳必须递增。之前传 performance.now()，同一同步块里它几乎不变，
+        //      Phaser 认为 delta≈0，推帧等于没推 —— 这就是「按 4 次才走一格」。
+        //   2. 每帧都要重新置 isDown，原版 update 里会把它重置。
+        //   3. 边走边数格子，走满 N 格立刻停（撞墙时提前结束，不会空耗时间）。
+        const GRID_X0D = 60, GRID_Y0D = 120, GRID_STEPD = 80;
+        const cellOf = (pl) => {
+          try {
+            const b = pl.body.center;
+            return {
+              col: Math.round((b.x - GRID_X0D) / GRID_STEPD),
+              row: Math.round((b.y - GRID_Y0D) / GRID_STEPD),
+            };
+          } catch (e) { return null; }
+        };
+
+        // ═══ 移动 = 格子跳转，不走像素物理 ═══
+        //
+        // 这是被反复证明之后的最终方案。
+        //
+        // 走过的弯路（全部失败，都停在「人卡在格子里走不动」）：
+        //   设 cursorKeys.isDown        → 输入系统不认
+        //   劫持 scene.update 写 velocity → 像素不走
+        //   推帧 + 写 velocity           → 能走，但每步偏半格
+        //   走之前对齐到格中心            → 偏差 0 了还是 blocked
+        //
+        // 根因：**炸弹人本来就是格子游戏，不需要像素级物理。**
+        // 玩家碰撞体 Y 方向零余量（setBodySize(w-5, h)），
+        // 只要位置有任何一丝不对，身体就会同时挂住两个碰撞边界，四个方向全走不动。
+        // 而在两格之间对齐，本质上是在和物理引擎的碰撞解算较劲 —— 永远会剩一点残差。
+        //
+        // 所以：直接按格子判定可走性，可走就把人放到目标格中心。
+        // 一格一跳，不存在「之间」，也就永远卡不住。
+        //
+        // 玩法没有变：还是同样的格子、同样的速度感（我们把跳动做成短促的位移），
+        // 碰到砖照样走不过去，炸弹照样炸得到。
+        //
+        // ⚠ 跳完之后必须同步 _lastTilePassedPosition，
+        //   否则放炸弹会用旧坐标，炸弹放偏。
+        const DIR_DXY = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] };
+
+        // 从 state 文本里读当前格和地图，判断某格能不能走
+        // 不用游戏内对象直接查，是因为 state 已经是可信的事实来源，
+        // 而且它和 AI 看到的是同一份数据 —— 两边判断必须一致
+        const canWalkCell = (st, col, row) => {
+          const R = 4;
+          const gy = row - (st.row - R), gx = col - (st.col - R);
+          if (gy < 0 || gy >= st.grid.length) return false;
+          const rowText = st.grid[gy];
+          if (!rowText || gx < 0 || gx >= rowText.length) return false;
+          const ch = rowText[gx];
+          if (ch === '.' || ch === '+' || ch === '*') return true;
+          if (ch === 'X') return false;                 // 炸弹：没吃穿弹道具就挡住
+          if (ch === 'D') return !!st.doorRevealed;     // 门要露出才能走
+          return false;                                  // '#' 砖  ' ' 越界  b/o/E 敌人
+        };
+
+        const snapToCell = (p, col, row) => {
+          // 把 body.center 精确放到格中心：
+          // reset 收的是精灵左上角，所以用「精灵位置 + 差值」的方式
+          const tx = GRID_X0D + col * GRID_STEPD;
+          const ty = GRID_Y0D + row * GRID_STEPD;
+          const bc = p.body.center;
+          p.setPosition(p.x + (tx - bc.x), p.y + (ty - bc.y));
+          if (typeof p.body.updateFromGameObject === 'function') p.body.updateFromGameObject();
+          p.body.velocity.x = 0;
+          p.body.velocity.y = 0;
+          // 同步「最后经过的格」，放炸弹要用它
+          try { p._lastTilePassedPosition = { x: tx, y: ty }; } catch (e) { /* 忽略 */ }
+        };
+        // ═══ 移动 = 走格子（gotoCell）═══
+        //
+        // Player 内部有格子模式：设了 aiTarget 就朝那个格心插值移动，
+        // 全程不写 velocity，所以物理不参与 —— 也就不存在「卡在两格之间」。
+        //
+        // 而且 gotoCell 会先查 MapManager.walkableGrid：
+        // 不在表里的格子直接返回 false，**目标都设不上**。
+        // 所以穿墙不是被事后拦住的，是入口就关着。
+        //
+        // 这里一次走一格，等它真的到位再走下一格。
+        // 为什么不一口气设到底：中途可能撞到新情况（敌人、刚放下的雷），
+        // 走一格看一次更稳，也方便回报「走到哪一格被挡住了」。
+        // 等它真的走到位。
+        //
+        // ⚠ 不能只轮询 isMovingToCell —— 它在 gotoCell 刚设完那一刻，
+        //   可能还没到第一帧 update，判定为 false，于是"以为到了"，
+        //   结果一格都没走。要同时看位置有没有变。
+        const waitUntilArrived = (p, targetCol, targetRow, maxMs) => new Promise((resolve) => {
+          const t0 = Date.now();
+          // ⚠ 用像素判定，不用格子号。
+          // 格子号是 round 出来的：从 (3,3) 往 (3,4) 走，y 到 400 时
+          // (400-120)/80 = 3.5 → round = 4，看起来"已经到了"，
+          // 实际还差 40 像素在半路 —— 于是下一格立刻又设目标，人永远走不完整。
+          const tx = 60 + targetCol * 80;
+          const ty = 120 + targetRow * 80;
+          const timer = win.setInterval(() => {
+            let ok = false;
+            try {
+              const b = p.body.center;
+              ok = Math.abs(b.x - tx) <= 2 && Math.abs(b.y - ty) <= 2;
+            } catch (e) { ok = false; }
+            if (ok) { win.clearInterval(timer); resolve(true); return; }
+            if (Date.now() - t0 > maxMs) { win.clearInterval(timer); resolve(false); return; }
+            // 不在走了、又没到目标 = 真的走不动了
+            if (!p.isMovingToCell && Date.now() - t0 > 120) {
+              win.clearInterval(timer);
+              resolve(false);
+            }
+          }, 16);
+        });
+
+        const press = async (dir, tiles, st) => {
+          const sc = getScene();
+          const p = sc?._player;
+          if (!p || !p.body) return { moved: 0, ok: false, reason: 'no-player' };
+          if (typeof p.gotoCell !== 'function') {
+            return { moved: 0, ok: false, reason: 'no-gotoCell' };
+          }
+
+          const want = Math.max(1, Math.round(tiles || 1));
+          const dv = DIR_DXY[dir];
+          if (!dv) return { moved: 0, ok: false, reason: 'bad-dir' };
+
+          const start = cellOf(p);
+          if (!start) return { moved: 0, ok: false, reason: 'no-cell' };
+          const fromKey = start.col + ',' + start.row;
+
+          let col = start.col, row = start.row;
+          let moved = 0;
+          let blockedAt = null;
+
+          for (let i = 0; i < want; i++) {
+            const nc = col + dv[0], nr = row + dv[1];
+            // gotoCell 内部查可走表：返回 false 就是这一格去不了
+            if (!p.gotoCell(nc, nr)) {
+              blockedAt = nc + ',' + nr;
+              break;
+            }
+            // 等它真的走到格心（一格 533ms，给 1.5 倍余量）
+            const arrived = await waitUntilArrived(p, nc, nr, 1500);
+            if (!arrived) {
+              // 没走到（被打断、或者被顶住）
+              blockedAt = nc + ',' + nr;
+              p.clearAiTarget();
+              break;
+            }
+            col = nc; row = nr; moved += 1;
+          }
+
+          const result = {
+            moved,
+            ok: true,
+            from: fromKey,
+            to: col + ',' + row,
+          };
+          if (moved < want) {
+            result.blocked = true;
+            result.reason = 'blocked';
+            if (blockedAt) result.blockedAt = blockedAt;
+          }
+          return result;
+        };
+
+        // 原版放炸弹的链路（Player.ts:215）：
+        //   _controlsManager.putBombControl.isDown -> _bombGroup.putBomb(x, y)
+        // 注意两个坑：
+        //   1. 键名是 putBombControl，不是 cursorKeys.x —— 之前这里找错地方，
+        //      所以 pressFire 永远返回 false，放炸弹从来没成功过。
+        //   2. Player.addControlsListener 里四个方向都在命中后 return，
+        //      所以「按住方向 + 放炸弹」在同一次 update 里，炸弹那段根本执行不到。
+        //      因此这里直接调 _bombGroup.putBomb()，它是带冷却校验的正式入口。
+        const pressFire = () => {
+          const sc = getScene();
+          const p = sc?._player;
+          if (!p) return 'no-player';
+          const bg = p._bombGroup;
+          const pos = p._lastTilePassedPosition;
+          if (!bg || typeof bg.putBomb !== 'function' || !pos) {
+            return 'no-bombgroup';
+          }
+          // 返回 true ≠ 真放成了：putBomb 内部 _canPutBomb 会拒绝。
+          // 所以比对前后数量，把真实结果说出来，别让上层以为成功了。
+          const before = (bg.getChildren?.() || []).length;
+          try { bg.putBomb(pos.x, pos.y); }
+          catch (e) { return 'putBomb 抛错: ' + (e && e.message ? e.message : e); }
+          const after = (bg.getChildren?.() || []).length;
+          if (after > before) return '炸弹';
+          // 被拒了：诊断具体原因，别再让 AI 猜。
+          const used = (typeof bg.getTotalUsed === 'function') ? bg.getTotalUsed() : null;
+          const max = (typeof bg.maxAmountBombs === 'number') ? bg.maxAmountBombs : null;
+          if (used !== null && max !== null && used >= max) {
+            return '炸弹被拒:雷数到上限(' + used + '/' + max + ')';
+          }
+          // 冷却中：PUT_BOMB 计时器 repeatCount 还没走完（TIMER_GAME_ENUM.PUT_BOMB = 1）
+          try {
+            const t = bg._timers && bg._timers.get ? bg._timers.get(1) : null;
+            if (t && t.repeatCount !== 0) {
+              return '炸弹被拒:放雷冷却中';
+            }
+          } catch (e) { /* _timers 读不到就算了，走下一项 */ }
+          // 位置被占（有别的雷/墙/敌人）
+          try {
+            const wm = bg._wallBuilderManager;
+            if (wm && typeof wm.isPositionFree === 'function' && !wm.isPositionFree(pos.x, pos.y)) {
+              return '炸弹被拒:该格已被占(' + pos.x + ',' + pos.y + ')';
+            }
+          } catch (e) { /* 读不到就只知道「被拒」，说不出为什么 */ }
+          return '炸弹被拒(' + pos.x + ',' + pos.y + ') used=' + (used === null ? '?' : used) +
+            ' max=' + (max === null ? '?' : max);
+        };
+
+        if (act === "do") {
+          const mv = p.move ? String(p.move) : "";
+          const fire = !!p.fire;
+          // tiles：走几格（默认 1）。这是 AI 思考的单位。
+          // 兼容旧参数：hold/ms 换算成格数（一格 533ms）。
+          let tiles = Number(p.tiles);
+          if (!tiles && (p.hold || p.ms)) {
+            tiles = Math.round(Number(p.hold || p.ms) / 533) || 1;
+          }
+          if (!tiles) tiles = 1;
+          tiles = Math.max(1, Math.min(20, tiles));
+
+          if (!mv && !fire) return { error: "act=do 需要 move 或 fire" };
+
+          // 走格子跳转需要知道地图，所以先取一份状态
+          let dst = null;
+          try {
+            if (typeof win.__bomberSnapshot === 'function') {
+              dst = parseState(win.__bomberSnapshot());
+            }
+          } catch (e) { dst = null; }
+
+          const out = { ok: true };
+          if (mv) {
+            if (!dst) {
+              out.ok = false;
+              out.reason = 'no-state';
+              out.did = '读不到状态，无法移动';
+            } else {
+              const r = await press(mv, tiles, dst);
+              out.moved = r.moved;
+              out.from = r.from;
+              out.to = r.to;
+              if (r.blockedAt) out.blockedAt = r.blockedAt;
+              if (r.moved < tiles) {
+                out.blocked = true;
+                out.reason = 'blocked';
+                out.did = "走了 " + r.moved + "/" + tiles + " 格（被挡）";
+                out.hint = "被挡住的是 " + (r.blockedAt || '?') + "，换方向或先炸开";
+              } else {
+                out.did = "走了 " + r.moved + " 格";
+              }
+            }
+          }
+          if (fire) {
+            out.bomb = pressFire();
+            out.did = (out.did ? out.did + "，" : "") + out.bomb;
+          }
+          return out;
+        }
+
+        // ═══ act="pad"：游戏手柄 ═══
+        //
+        // 这是给 AI 的「操作层」，不是「命令层」。
+        //
+        // 区别在哪：
+        //   命令层（do/tiles）：走 3 格 → 底层必须精确走满 3 格，走 2.9 格就报 blocked
+        //                      容错极低，AI 一直在跟「严格判定」搏斗
+        //   手柄  （pad）：    按住 right → 角色像人按着一样自己走
+        //                      AI 什么时候松开、什么时候读位置，自己决定
+        //
+        // 人不会「精确走到格心」，人是按住键、松手、看走到哪了。
+        // 所以这个手柄也不做任何「精确到位」的假设。
+        //
+        // 四个动作：
+        //   hold(dir)         按住某方向（保持到下一次指令）
+        //   release()         全松
+        //   press('bomb')     按一下炸弹（瞬时）
+        //   state()           读手柄状态 + 人物真实位置
+        if (act === 'pad') {
+          const cmd = String(p.cmd || '');
+          const sc2 = getScene();
+          const pl2 = sc2?._player;
+          if (!pl2 || !pl2.body) return { ok: false, error: 'no-player' };
+
+          const readPos = () => {
+            try {
+              const b = pl2.body.center;
+              const c = Math.round((b.x - 60) / 80);
+              const r = Math.round((b.y - 120) / 80);
+              return {
+                px: Math.round(b.x), py: Math.round(b.y),
+                col: c, row: r,
+                dx: Math.round(b.x - (60 + c * 80)),
+                dy: Math.round(b.y - (120 + r * 80)),
+              };
+            } catch (e) { return null; }
+          };
+
+          if (cmd === 'hold') {
+            const dir = String(p.dir || '');
+            if (['up', 'down', 'left', 'right'].indexOf(dir) < 0) {
+              return { ok: false, error: 'hold 需要 dir = up/down/left/right' };
+            }
+            try { pl2.aiDirection = dir; } catch (e) { return { ok: false, error: 'set-failed' }; }
+            win.__bmPadDir = dir;
+            return { ok: true, holding: dir, pos: readPos() };
+          }
+
+          if (cmd === 'release') {
+            try { pl2.aiDirection = null; } catch (e) { /* 忽略 */ }
+            try { pl2.body.velocity.set(0, 0); } catch (e) { /* 忽略 */ }
+            win.__bmPadDir = null;
+            return { ok: true, holding: null, pos: readPos() };
+          }
+
+          if (cmd === 'press') {
+            const btn = String(p.button || p.btn || 'bomb');
+            if (btn === 'bomb') {
+              return { ok: true, pressed: 'bomb', result: pressFire(), pos: readPos() };
+            }
+            return { ok: false, error: '不认识的按钮: ' + btn + '（目前只有 bomb）' };
+          }
+
+          if (cmd === 'state') {
+            return {
+              ok: true,
+              holding: win.__bmPadDir || null,
+              pos: readPos(),
+              movingToCell: !!pl2.isMovingToCell,
+            };
+          }
+
+          return {
+            ok: false,
+            error: '不认识的 pad 命令: ' + cmd,
+            allowed: ['hold', 'release', 'press', 'state'],
+          };
+        }
+
+        // ═══ act="combo"：一次调用执行一串动作 ═══
+        //
+        // 为什么需要：一次工具往返要几秒，而放雷后必须在 3 秒内跑出爆炸范围。
+        // 「放雷」和「跑」如果分成两次调用，中间那个往返就把逃命窗口吃掉了。
+        // 所以必须能把一串动作一口气发出去。
+        //
+        // 支持的动作：
+        //   "move:up|down|left|right"   走一格
+        //   "move:right*3"              连走 3 格
+        //   "bomb"                      放一颗雷
+        //   "explode"                   引爆
+        //   "wait:MS"                   等
+        //
+        // 任一动作失败（比如被墙挡住）就停止后面的，并把已经做完的回报出来 ——
+        // 不静默吞掉，否则 AI 会以为整套动作都执行了。
+        if (act === 'combo') {
+          const steps = Array.isArray(p.moves) ? p.moves : [];
+          if (!steps.length) return { ok: false, error: 'combo 需要 moves 数组' };
+
+          const done = [];
+          const results = [];
+          let stoppedAt = null;
+
+          for (let i = 0; i < steps.length; i++) {
+            const step = String(steps[i] || '').trim();
+
+            // move:dir 或 move:dir*N
+            const mv = step.match(/^move:(up|down|left|right)(?:\*(\d+))?$/);
+            if (mv) {
+              const dir = mv[1];
+              const n = mv[2] ? Math.max(1, Math.min(20, +mv[2])) : 1;
+              let st2 = null;
+              try { if (typeof win.__bomberSnapshot === 'function') st2 = parseState(win.__bomberSnapshot()); } catch (e) { st2 = null; }
+              if (!st2) { stoppedAt = step; results.push({ step, ok: false, reason: 'no-state' }); break; }
+              const r = await press(dir, n, st2);
+              results.push({ step, moved: r.moved, to: r.to, blockedAt: r.blockedAt });
+              if (r.moved > 0) done.push(dir + 'x' + r.moved);
+              if (r.moved < n) { stoppedAt = step; break; }
+              continue;
+            }
+
+            if (step === 'bomb') {
+              const b = pressFire();
+              results.push({ step, bomb: b });
+              done.push('bomb');
+              continue;
+            }
+
+            if (step === 'explode') {
+              let ok = false;
+              try {
+                const sc2 = getScene();
+                const bg2 = sc2?._player?._bombGroup;
+                if (bg2 && typeof bg2.exploitNextBomb === 'function') { bg2.exploitNextBomb(); ok = true; }
+              } catch (e) { ok = false; }
+              results.push({ step, ok });
+              done.push('explode');
+              continue;
+            }
+
+            const wt = step.match(/^wait:(\d+)$/);
+            if (wt) {
+              const ms = Math.min(5000, +wt[1]);
+              await new Promise((resolve) => win.setTimeout(resolve, ms));
+              results.push({ step, waited: ms });
+              done.push('wait');
+              continue;
+            }
+
+            // 不认识的步骤：停下来，别猜
+            stoppedAt = step;
+            results.push({ step, ok: false, reason: 'unknown-step' });
+            break;
+          }
+
+          const out = { ok: true, did: done.join(' → ') || '没执行', results };
+          if (stoppedAt) {
+            out.stopped = true;
+            out.stoppedAt = stoppedAt;
+            out.note = '到「' + stoppedAt + '」停下了，后面的没执行';
+          }
+          return out;
+        }
+
+        return {
+          error: "未知动作: " + act,
+          allowed: ["state", "start", "do"],
+          note: "原版游戏没有 combo/bombThenRun —— 它的操控是键盘持续输入，不是逐步指令。",
+        };
+      }
+      // ╔══════════════════════════════════════════════════════════════════╗
+      // ║  游戏模块 · AI 接口 · 区块一结束                                  ║
+      // ╚══════════════════════════════════════════════════════════════════╝
+
       // 执行一条来自 AI 的命令。返回结构化结果（会原样回给 AI）。
       function runAiCommand(cmd) {
         const vp = win.__voxelPass
-        if (!vp) return { error: "voxel engine not ready (open the voxel continent first)" }
         const op = cmd.op
         const p = cmd.payload || {}
+
+        // 天气/日月/海面不依赖方块引擎 —— 没开「方块大陆」也能下雨。
+        // 这个分支放在 vp 守卫之前，其余指令再要求引擎就绪。
+        if (op === "world") return applyWorld(p)
+
+        // 坦克大战：AI 的读和写都走这里。
+        // 不依赖方块引擎，所以放在 vp 守卫之前 —— 坦克游戏和方块大陆是两回事。
+        if (op === "game") return applyGame(p)
+
+        // query 也要放行：问「现在什么天气」不该要求先开方块大陆。
+        if (op === "query" && !vp) return { world: readWorldNow(), engine: { ready: false } }
+
+        if (!vp) return { error: "voxel engine not ready (open the voxel continent first)" }
 
         if (op === "build") {
           const text = String(p.commands || p.text || "")
@@ -5918,6 +8386,8 @@ doc.addEventListener("pointerdown", onBuildDown)
               visible: !!vp.visible,
               parts: vp.getParts ? vp.getParts() : null,
             },
+            // 天气/日月/海面：鱼要能回答「现在什么天气」，否则它只能猜。
+            world: readWorldNow(),
           }
         }
 
@@ -5936,6 +8406,36 @@ doc.addEventListener("pointerdown", onBuildDown)
           if (!r) return { error: "macro not found" }
           if (typeof startAiProgress === "function") startAiProgress()
           return { ran: r.accepted, total: r.total, macro: r.macro || null }
+        }
+
+        if (op === "resize") {
+          // 等比缩放一栋建筑（三个轴同一个比例）。
+          // 用途：先用大尺寸打印拿到高细节，再缩小摆进场景 ——
+          // 缩小用众数合并，不是取平均，所以边缘的描边不会被混成中间色。
+          const id = String(p.id || "")
+          if (!id) return { error: "id required" }
+          if (typeof vp.resizeBuilding !== "function") return { error: "resize not available" }
+          const r = vp.resizeBuilding(id, p.factor)
+          refreshVoxelHud()
+          return r || { error: "resize failed" }
+        }
+
+        if (op === "mirror") {
+          const id = String(p.id || "")
+          if (!id) return { error: "id required" }
+          if (typeof vp.mirrorBuilding !== "function") return { error: "mirror not available" }
+          const r = vp.mirrorBuilding(id, String(p.axis || "x"))
+          refreshVoxelHud()
+          return r || { error: "mirror failed" }
+        }
+
+        if (op === "readBuilding") {
+          // 读一栋建筑的方块清单（局部坐标 + 打包值）。
+          // AI 需要照着某栋楼重新生成、或者算它到底占多大时用。
+          const id = String(p.id || "")
+          if (!id) return { error: "id required" }
+          if (typeof vp.readBuilding !== "function") return { error: "readBuilding not available" }
+          return vp.readBuilding(id) || { error: "no such building" }
         }
 
         if (op === "merge") {
@@ -6731,6 +9231,10 @@ doc.addEventListener("pointerdown", onBuildDown)
         '<button type="button" class="oss-mode-btn oss-evolve" aria-pressed="false">🌤 ' + copy.evolveMode + '</button>',
         '<button type="button" class="oss-mode-btn oss-terrain-btn" aria-expanded="false">🏔 ' + copy.otherTerrain + '<span class="oss-caret">◂</span></button>',
         '<button type="button" class="oss-mode-btn oss-debug-btn" aria-expanded="false">⚙ ' + copy.debug + '<span class="oss-caret">▴</span></button>',
+        // 第五个模块：建造模式。点它打开创世大陆（方块世界 + 地基），
+        // 进沉浸态，把看世界/说明书/图片/攻略这排功能按钮摆出来。
+        // 和海面、草地不冲突 —— 引擎只是不画它们，三套坐标各是各的。
+        '<button type="button" class="oss-mode-btn oss-build-mode" aria-pressed="false">🧱 建造模式</button>',
         '</div>',
         // ---- 调试滑块长条（默认收起）----
         // 与四格框之间留 1mm 缝（CSS .oss-debug 的 margin-top:1mm）。
@@ -6959,29 +9463,12 @@ doc.addEventListener("pointerdown", onBuildDown)
         '</div>',
         '</div>',
         '</div>',
-        // ---- 方块大陆（第三块地形）----
-        // 只做线条骨架：三维整数格子 + 可 360 度环绕的相机。方块放置是下一步。
-        // 和海面/草地互斥：勾上之后引擎强制不画海和草，取消勾选后两者原样回来。
-        '<div class="oss-section"><div class="oss-section-title">🧱 创世大陆</div>',
-        '<div class="oss-switch"><label for="oss-voxel-visible">启用创世大陆</label>',
-        '<input type="checkbox" id="oss-voxel-visible" /></div>',
-        // 两个子开关：底座（大陆本身）和建筑，各自独立。
-        //   · 关掉底座 → 建筑悬在海面/草地上 = 「降临」效果
-        //   · 关掉建筑 → 只剩一块空工地
-        //   · 两个都关 → 整层退场（这里会自动把上面的总开关取消）
-        '<div class="oss-switch"><label for="oss-voxel-plate">展示大陆</label>',
-        '<input type="checkbox" id="oss-voxel-plate" checked /></div>',
-        '<div class="oss-switch"><label for="oss-voxel-build">展示建筑</label>',
-        '<input type="checkbox" id="oss-voxel-build" checked /></div>',
-        '<p class="oss-note">关掉「展示大陆」可以看到建筑悬在草地/海面上。两个都关就等于整层不存在。</p>',
-        // 方块测试：验证格子存储 + 内部面剔除 + 颜色调色板。
-        // 这一步只证明「能放方块、能看见」，放置/编辑交互是下一步。
-        '<div class="oss-switch"><label for="oss-voxel-box">试放一块</label>',
-        '<input type="checkbox" id="oss-voxel-box" /></div>',
-        '<p class="oss-note" id="oss-voxel-stat"></p>',
-        // 收纳 / 放回按钮不放这里 —— 它们属于「世界里」的操作，
-        // 出在世界画面右下角（和「回到界面」并排），见 setImmersive。
-        '</div>',
+        // ---- 创世大陆整段已搬走 ----
+        // 原「🧱 创世大陆」这一节（启用创世大陆 / 展示大陆 / 展示建筑 /
+        // 试放一块 / 统计文字）从这里删掉了。
+        //   启用创世大陆  → 由主面板第五个「建造模式」模块按钮取代
+        //   展示大陆 / 展示建筑 → 搬进了「建造模式」面板，见 buildVoxelPartPanel
+        //   试放一块 / 统计文字 → 调试工具，一并清掉
         // ---- 主体模块（试验阶段）----
         // 默认开。关掉就回到纯天气沙盒 —— 没有人看着你。
         '<div class="oss-section"><div class="oss-section-title">主体模块 <span style="opacity:.55;font-weight:400">（试验阶段）</span></div>',
@@ -6993,6 +9480,8 @@ doc.addEventListener("pointerdown", onBuildDown)
         '<div class="oss-switch"><label></label>',
         '<button type="button" class="oss-save oss-pet-name" style="cursor:pointer">起个名字</button>',
         '<button type="button" class="oss-save oss-pet-diary" style="cursor:pointer">做梦日记</button></div>',
+        // 开启灵智不在这里 —— 它搬到了沙盒世界模式下右下角那一排。
+        // 理由：灵智是「在世界里发生的事」，面板是调参的地方，两回事。
         '</div>',
         // 子面板不放保存按钮：配方统一在主面板底部。
         // 之前这里有一套独立的「设为默认 / 恢复默认」，只存草地那几项，
@@ -7014,11 +9503,11 @@ doc.addEventListener("pointerdown", onBuildDown)
       const enabledBox = q("#oss-enabled");
       const seaVisibleBox = q("#oss-sea-visible");
       const groundVisibleBox = q("#oss-ground-visible");
-      const voxelVisibleBox = q("#oss-voxel-visible");
-      const voxelPlateBox = q("#oss-voxel-plate");
-      const voxelBuildBox = q("#oss-voxel-build");
-      const voxelBox = q("#oss-voxel-box");
-      const voxelStat = q("#oss-voxel-stat");
+      // 创世大陆那一段已经从「其他地形」面板搬走了：
+      //   启用创世大陆 -> 主面板第五个「建造模式」模块按钮
+      //   展示大陆 / 展示建筑 -> 主面板那排的两个开关按钮
+      //   试放一块 / 统计文字 -> 调试工具，一并删掉
+      // 所以这里不再查询这几个控件。
       const groundDensityRange = q("#oss-ground-density");
       const groundDensityValue = q("#oss-ground-density-value");
       const flowerDensityRange = q("#oss-flower-density");
@@ -8441,9 +10930,8 @@ doc.addEventListener("pointerdown", onBuildDown)
         enabledBox.checked = current.enabled;
         if (seaVisibleBox) seaVisibleBox.checked = current.seaVisible !== false;
         if (groundVisibleBox) groundVisibleBox.checked = current.groundVisible === true;
-        if (voxelVisibleBox) voxelVisibleBox.checked = current.voxelVisible === true;
-        if (voxelPlateBox) voxelPlateBox.checked = current.voxelPlate !== false;
-        if (voxelBuildBox) voxelBuildBox.checked = current.voxelBuild !== false;
+        // 方块大陆的几个开关已搬到主面板那排（展示大陆 / 展示建筑）
+        // 和「建造模式」模块按钮上，这里不再同步面板控件。
         if (groundDensityRange) groundDensityRange.value = String(current.groundDensity);
         if (groundDensityValue) groundDensityValue.textContent = current.groundDensity + "%";
         if (flowerDensityRange) flowerDensityRange.value = String(current.flowerDensity);
@@ -9151,6 +11639,74 @@ doc.addEventListener("pointerdown", onBuildDown)
         setOpen(false);
         setImmersive(true);
       });
+
+      // 建造模式（第五个模块）：打开创世大陆 + 进沉浸态。
+      //   和海面/草地不冲突，引擎那边互斥，这里只管把方块层推上去。
+      //   地基（voxelPlate）默认一直开着 —— 用户在「展示大陆」里可以自己关。
+      //
+      // 【顺序】先提交设置 -> 推给引擎 -> 再收面板、进沉浸。
+      //   反过来会让焦点落在已经隐藏的面板上。
+      const buildModeBtn = q(".oss-build-mode");
+      if (buildModeBtn) {
+        buildModeBtn.addEventListener("click", () => {
+          // 已经是开着的 -> 点一下退出建造模式，回到普通界面
+          if (buildModeBtn.getAttribute("aria-pressed") === "true") {
+            buildModeBtn.setAttribute("aria-pressed", "false");
+            // 【退出必须同时关掉 voxelVisible】
+            // 那排世界里按钮（固化/拆除/重置/仓库/看世界…）的显示条件
+            // 是 voxelVisible === true，不要求沉浸态 —— 见 updateAiPanel。
+            // 如果这里只改按钮外观，面板和那排按钮会一直挂着不走。
+            commit({ voxelVisible: false });
+            if (typeof win.__ossVoxelVisible === "function") {
+              try { win.__ossVoxelVisible(false) } catch (error) { /* 下一拍补推 */ }
+            }
+            // 引擎那一层也退场：底座和建筑都收掉，回到干净的海面/草地
+            if (typeof win.__ossVoxelPart === "function") {
+              try {
+                win.__ossVoxelPart("plate", false);
+                win.__ossVoxelPart("build", false);
+              } catch (error) { /* 下一拍补推 */ }
+            }
+            // 进的时候没切沉浸，退的时候也就别切 —— 否则会莫名其妙
+            // 把原本就在全面屏里的用户拽回界面。谁开的谁负责。
+            setOpen(true);
+            // 【手动刷新三个浮层】
+            // updateVoxelHud / updateHotbar / updateAiPanel 平时只在
+            // setImmersive() 里被调用（切沉浸才刷）。建造模式不进沉浸，
+            // 所以这里必须自己叫一次，否则那十几个按钮会一直挂在屏幕上。
+            try { updateVoxelHud() } catch (error) { /* 界面还没建好 */ }
+            try { updateHotbar() } catch (error) { /* 同上 */ }
+            try { updateAiPanel() } catch (error) { /* 同上 */ }
+            return;
+          }
+          // 打开：底座和建筑都至少有一个要开，否则进去什么都看不到。
+          const cur = readSettings();
+          if (cur.voxelPlate === false && cur.voxelBuild === false) {
+            commit({ voxelPlate: true, voxelBuild: true });
+            // 主面板那排的两个开关按钮跟着亮起来，别让界面和实际状态不一致
+            paintVoxelToggles(true, true);
+          }
+          commit({ voxelVisible: true });
+          // 引擎脚本是异步载入的，这一拍可能还没挂上接口。
+          // 同步一次，挂不上也没关系 —— 主循环每拍会补推（见 pushGround）。
+          if (typeof win.__ossVoxelPart === "function") {
+            try {
+              win.__ossVoxelPart("plate", true);
+              win.__ossVoxelPart("build", true);
+            } catch (error) { /* 下一拍补推 */ }
+          }
+          buildModeBtn.setAttribute("aria-pressed", "true");
+          // 【不自动进全面屏】
+          // 建造模式本身已经把画面清了（开方块世界、收主面板），
+          // 再强制切沉浸反而多一步 —— 用户想全屏就自己点「看世界」或「壁纸与交互」。
+          setOpen(false);
+          // 因为不进沉浸，三个浮层的刷新函数不会被自动触发，这里手动叫一遍。
+          // 进去时要看的东西：底部材质条、AI 建造台、世界里的动作按钮。
+          try { updateVoxelHud() } catch (error) { /* 界面还没建好 */ }
+          try { updateHotbar() } catch (error) { /* 同上 */ }
+          try { updateAiPanel() } catch (error) { /* 同上 */ }
+        });
+      }
       // 纯自演化：系统接管三条规则滑杆，天气自己循环。
       // 打开时以当前滑杆为起点；滑杆变灰表示「现在不归你管」，但仍能看到数值在动。
       const evolveBtn = q(".oss-evolve");
@@ -9219,105 +11775,22 @@ doc.addEventListener("pointerdown", onBuildDown)
           pushGround();
         });
       }
-      // 方块大陆：勾上就【自动进入壁纸与交互模式】。
-      // 理由：方块世界的整个画面都靠鼠标拖转，而 DSH 的界面层压在上面，
-      // 不进入沉浸态的话鼠标点到的永远是对话框和面板，转不了世界。
-      // 所以顺序是：「勾选」→ 关掉面板 → 进沉浸 → 方块层接管鼠标。
-      // 互斥（不画海和草）由引擎那边落实，这里不动海面/草地的勾选框。
-      if (voxelVisibleBox) {
-        voxelVisibleBox.addEventListener("change", () => {
-          const on = voxelVisibleBox.checked;
-          commit({ voxelVisible: on });
-          if (on) {
-            // 【打开总开关时，两个子开关至少开一个】
-            // 如果两个都是关的，打开总开关会看到「什么都没有」——
-            // 引擎那边 setPart 立刻又把整层退了，表现就是「点了没反应」。
-            // 所以这里把两个都打开，用户进来至少能看到完整的大陆。
-            const cur = readSettings();
-            if (cur.voxelPlate === false && cur.voxelBuild === false) {
-              commit({ voxelPlate: true, voxelBuild: true });
-              if (voxelPlateBox) voxelPlateBox.checked = true;
-              if (voxelBuildBox) voxelBuildBox.checked = true;
-            }
-            // 先进沉浸把界面让开，再关面板 —— 反过来会让焦点落在一个已经隐藏的面板上。
-            setImmersive(true);
-            setOpen(false);
-          }
-          pushGround();
-        });
-      }
-      // 网格开关：只 commit + 推送。它不影响沉浸态，也不触发进出。
-      // 两个子开关：各自 commit + 推送。
-      // 【都关掉 = 整个创世大陆关掉】这一条在这里落地：
-      // 用户说「两个都关掉，这个创世大陆就默认是关掉了」——
-      // 所以两个子开关都变成 false 时，连总开关一起取消勾选，
-      // 让面板上的状态和引擎里的状态一致，而不是「总开关亮着但什么都看不到」。
+      // 【方块大陆的四个开关已全部搬走，这一段整体删除】
+      // 原来这里有：
+      //   启用创世大陆（总开关）   -> 换成主面板第五个模块按钮「🧱 建造模式」
+      //   展示大陆 / 展示建筑      -> 换成主面板那排的两个开关按钮
+      //   试放一块 / 统计文字      -> 调试工具，删掉
+      //   syncVoxelMaster（两开关都关就自动取消总开关）-> 逻辑合并进建造模式按钮
+      //
+      // 按钮改设置后，pushGround 每 500ms 会从设置里读 voxelPlate/voxelBuild
+      // 再推给引擎，所以这里不需要再挂 change 监听。
       function syncVoxelMaster() {
-        const plate = voxelPlateBox ? voxelPlateBox.checked : true;
-        const build = voxelBuildBox ? voxelBuildBox.checked : true;
-        if (plate || build) return;
-        if (voxelVisibleBox && voxelVisibleBox.checked) {
-          voxelVisibleBox.checked = false;
-          commit({ voxelVisible: false });
-        }
+        // 保留这个空壳：建造模式按钮退出时可能还要用，且外部有同名引用。
+        // 现在的实现是「两个子开关都关 → 整层退场」由引擎自己处理，
+        // 所以这里什么都不用做。
       }
-      if (voxelPlateBox) {
-        voxelPlateBox.addEventListener("change", () => {
-          commit({ voxelPlate: voxelPlateBox.checked });
-          syncVoxelMaster();
-          pushGround();
-        });
-      }
-      if (voxelBuildBox) {
-        voxelBuildBox.addEventListener("change", () => {
-          commit({ voxelBuild: voxelBuildBox.checked });
-          syncVoxelMaster();
-          pushGround();
-        });
-      }
-      // 试放空心盒：勾上放一个 8x8x8 的空心壳，取消就清空。
-      // 直接调模块接口，不走设置存储 —— 这是一次性验证工具，不是用户配置。
-      // 引擎脚本是异步加载的，第一拍可能还没挂上 __voxelPass，
-      // 所以这里要自己兜住「模块还没起来」的情况。
-      if (voxelBox) {
-        voxelBox.addEventListener("change", () => {
-          const on = voxelBox.checked;
-          let vp = null;
-          try { vp = win.__voxelPass; } catch (error) { /* 模块没起来 */ }
-          if (!vp || typeof vp.buildTestBox !== "function") {
-            console.warn("[Open Sea Shelter] voxel module not ready, retry in 1s");
-            win.setTimeout(() => {
-              try {
-                const v2 = win.__voxelPass;
-                if (!v2) return;
-                if (on && typeof v2.buildTestBox === "function") v2.buildTestBox();
-                else if (!on && typeof v2.clearVoxels === "function") v2.clearVoxels();
-                updateVoxelStat();
-              } catch (error) { /* 忽略 */ }
-            }, 1000);
-            return;
-          }
-          try {
-            if (on) vp.buildTestBox();
-            else vp.clearVoxels();
-          } catch (error) {
-            console.warn("[Open Sea Shelter] test box failed", error);
-          }
-          updateVoxelStat();
-        });
-      }
-      // 统计行：块数 / 可见实例数。放在面板上，方便直接看剔除效果。
-      function updateVoxelStat() {
-        if (!voxelStat) return;
-        try {
-          const vp = win.__voxelPass;
-          if (!vp || typeof vp.stats !== "function") { voxelStat.textContent = ""; return; }
-          const s = vp.stats();
-          voxelStat.textContent = s.total > 0
-            ? "方块 " + s.total + " 块 · 可见 " + s.visible + " 个实例"
-            : "";
-        } catch (error) { /* 忽略 */ }
-      }
+      // 试放空心盒 / 统计行已经删掉 —— 那是调试用的验证工具，
+      // 跟着「创世大陆」那一段一起搬走了。方块数量想看的话点「仓库」。
       if (groundDensityRange) {
         groundDensityRange.addEventListener("input", () => {
           commitLive({ groundDensity: Number(groundDensityRange.value) }, "user");
@@ -9402,6 +11875,10 @@ doc.addEventListener("pointerdown", onBuildDown)
         // 只判断 panel.contains 的话，点子面板里的任何控件都会被当成「点在面板外」，
         // 于是立刻 setOpen(false) —— 表现为「子面板一弹出来，点一下就整个消失」。
         if (panel.contains(event.target) || fab.contains(event.target) || grassPanel.contains(event.target)) return;
+        // 游戏窗 / 游戏目录也算「面板内」：点它们不该把主面板收起来，
+        // 否则以后面板和游戏同屏时，点棋盘会把面板闪掉。
+        // 用 closest 而不是闭包变量：这两个节点声明在 onPointer 之后，直接引用会撞 TDZ。
+        if (event.target && event.target.closest && event.target.closest(".oss-game, .oss-gamemenu")) return;
         setOpen(false);
       };
       const onKey = (event) => {
@@ -9441,6 +11918,11 @@ doc.addEventListener("pointerdown", onBuildDown)
       // 轮询只在 petEntity.boot 里做一处 —— 这里只交出「就绪后要做什么」。
       petEntity.boot(() => petScheduler.start());
 
+      // ---- 接回上次的鱼会话 ----
+      // 重启 DSH 之后会话还在，但没有任何地方会去接它 —— 鱼就不说话了。
+      // 这里在启动时自动接一次，找不到就什么都不做。
+      resumeMindSession();
+
       // ---- 主体模块开关（试验阶段）----
       // 关掉：停止产帧、清掉引擎里的纹理，Pass 什么都不画。
       // 不做销毁重建 —— 重建要重新等引擎、重新加载图，切一下会闪。
@@ -9467,6 +11949,753 @@ doc.addEventListener("pointerdown", onBuildDown)
           try { petScheduler.sceneryNow(); } catch (error) { /* 调度器没起来 */ }
         });
       }
+
+      // ---- 每轮花费 ----
+      // 数据来源不是余额接口，而是会话事件里本来就带着的 usage ——
+      // 不开新接口、不要 API Key、不额外请求。
+      //
+      // 单价从真实账单反推，不是估的 —— 三项分别验算过，分毫不差：
+      //   缓存命中 1,296,512 × 0.04/M = 0.05186048
+      //   未命中      13,795 × 2.00/M = 0.02759
+      //   输出           568 × 8.00/M = 0.004544
+      //
+      // 缓存命中便宜 50 倍（0.04 vs 2.00），这是这个插件敢说「聊得起」的底气：
+      // 固定前缀几乎全被缓存命中，一轮真正按全价付的只有新输入和输出。
+      // 单价变了就改这三个数。
+      const PRICE = {
+        cacheHit: 0.04,  // 元 / 百万 token —— 缓存命中的输入
+        input: 2.0,      // 元 / 百万 token —— 未缓存的输入
+        output: 8.0,     // 元 / 百万 token —— 输出
+      };
+
+      /** 把一次 usage 换算成人民币。没有数据返回 null。 */
+      function turnCost(usage) {
+        if (!usage || typeof usage !== "object") return null;
+        // 【字段名兼容】宿主的 TokenUsage 规范是 inputTokens / outputTokens /
+        // cacheReadTokens，但实际报文里吃过「字段名对不上、全部落成 0、
+        // 只剩输出一项」的亏 —— 那一轮 5692 tok 被全按输出价算了 0.045 元。
+        // 这里把常见别名都试一遍，避免同类问题。
+        const pick = (...names) => {
+          for (const n of names) {
+            const v = usage[n];
+            if (v !== undefined && v !== null && Number.isFinite(Number(v))) return Number(v);
+          }
+          return 0;
+        };
+        const hit = pick("cacheReadTokens", "cachedTokens", "cacheHitTokens", "promptCacheHitTokens");
+        const out = pick("outputTokens", "completionTokens", "generatedTokens");
+        const total = pick("inputTokens", "promptTokens", "inputTokenCount");
+        // 【这里踩过一次】inputTokens 的语义在不同实现里不一样：
+        //   a) 含缓存的全部输入  → fresh = total - hit
+        //   b) 只是未命中那部分  → fresh = total
+        // 一开始只按 (a) 写，遇到 (b) 时 total - hit 是负数、被夹成 0，
+        // 结果「未命中」那笔钱一分没算，算出来的钱比账单少。
+        // 现在两种都算出来，取合理的那一个：都非负就取小的（不重复计费），
+        // 只有一个非负就用它。
+        const a = total - hit;          // (a) 的解释
+        const b = total;                // (b) 的解释
+        // 判据很简单：命中量不可能超过总输入。
+        //   total >= hit → total 是「含缓存的全部输入」，未命中 = total - hit
+        //   total <  hit → total 只报了未命中部分，未命中 = total
+        const fresh = total >= hit ? a : b;
+        const yuan = (hit * PRICE.cacheHit + fresh * PRICE.input + out * PRICE.output) / 1e6;
+        return { yuan, hit, fresh, out };
+      }
+
+      let costEl = null;
+      function noteTurnCost(usage) {
+        const c = turnCost(usage);
+        if (!c) return;
+        if (!costEl) {
+          costEl = doc.createElement("div");
+          costEl.className = "oss-pet-cost";
+          costEl.style.cssText = [
+            "position:fixed", "z-index:2147480110",
+            "padding:2px 8px", "border-radius:999px",
+            "font:inherit", "font-size:10px", "line-height:1.6",
+            "color:#d9a93c", "white-space:nowrap", "pointer-events:none",
+            "background:rgba(18,22,30,.72)",
+            "border:1px solid #d9a93c55",
+            "backdrop-filter:blur(8px)", "-webkit-backdrop-filter:blur(8px)",
+            "display:none",
+          ].join(";");
+          doc.body.appendChild(costEl);
+        }
+        // 金额显示：一轮通常只有千分之几元，位数不够就会看成 0。
+        // 之前的写法是 "¥0.0" + round(yuan*1000) —— 0.00099 会被四舍五入成 1，
+        // 显示成 ¥0.01，放大了十倍。现在按量级选小数位，不做取整。
+        //   >= 0.01   → 三位小数，如 ¥0.045
+        //   >= 0.001  → 四位，如 ¥0.0040
+        //   更小       → 五位，如 ¥0.00099
+        const shown = c.yuan >= 0.01 ? "¥" + c.yuan.toFixed(3)
+          : c.yuan >= 0.001 ? "¥" + c.yuan.toFixed(4)
+          : "¥" + c.yuan.toFixed(5);
+        // 主体只显示钱；token 数挪进悬停 —— 宿主自己那行已经在报 token 了，
+        // 两边重复没必要，这里突出「一轮多少钱」。
+        costEl.textContent = "本轮 " + shown;
+        costEl.title = "缓存命中 " + c.hit + " tok · 未缓存 " + c.fresh + " tok · 输出 " + c.out + " tok";
+        costEl.style.display = "block";
+        // 立刻摆一次（placeBubble 是函数声明，会提升，这里能直接调）。
+        try { placeBubble(); } catch (error) { /* 气泡还没建好就等下一帧 */ }
+      }
+
+      // ---- 画像面板 ----
+      // 只有你能写，存在 localStorage，AI 读不到也改不了 ——
+      // 写进工作区文件的话，它自己也能改，那就变成它给自己写人设了。
+      function getProfile() {
+        try { return String(win.localStorage.getItem(PROFILE_KEY) || ""); } catch (error) { return ""; }
+      }
+      function setProfile(v) {
+        try { win.localStorage.setItem(PROFILE_KEY, String(v || "")); } catch (error) { /* 存不下就本次生效 */ }
+      }
+
+      let profilePanel = null;
+      function openProfilePanel() {
+        if (profilePanel) { closeProfilePanel(); return; }
+        const wrap = doc.createElement("div");
+        wrap.className = "oss-profile";
+        wrap.style.cssText = [
+          "position:fixed", "left:50%", "top:50%", "transform:translate(-50%,-50%)",
+          "z-index:2147480130", "width:min(440px, 92vw)",
+          "padding:16px 18px", "border-radius:16px",
+          "background:rgba(18,22,30,.9)",
+          "border:1px solid #d9a93c66",
+          "backdrop-filter:blur(14px)", "-webkit-backdrop-filter:blur(14px)",
+          "box-shadow:0 18px 56px #00000066",
+          "font:inherit", "color:#e8eef8", "display:flex", "flex-direction:column", "gap:10px",
+        ].join(";");
+
+        const title = doc.createElement("div");
+        title.textContent = "🎭 你希望大肥鱼是什么样的人";
+        title.style.cssText = "font-size:13px;font-weight:700;letter-spacing:.3px";
+
+        const hint = doc.createElement("div");
+        hint.textContent = "一句话就行：你希望它怎么对你说话，或者你希望它是什么性格。它每次跟你说话都会先想到这句。";
+        hint.style.cssText = "font-size:11px;opacity:.55;line-height:1.6";
+
+        const area = doc.createElement("textarea");
+        area.value = getProfile();
+        area.rows = 6;
+        area.placeholder = "比如：别太客气，有话直说；喜欢问我在干嘛；偶尔损我两句也行。";
+        area.style.cssText = [
+          "width:100%", "box-sizing:border-box", "resize:vertical",
+          "font:inherit", "font-size:12px", "line-height:1.7",
+          "padding:9px 11px", "border-radius:10px",
+          "background:#00000055", "color:#e8eef8",
+          "border:1px solid #ffffff22", "outline:none",
+        ].join(";");
+
+        const row = doc.createElement("div");
+        row.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
+
+        const mk = (label, primary) => {
+          const b = doc.createElement("button");
+          b.type = "button";
+          b.textContent = label;
+          b.style.cssText = [
+            "all:unset", "cursor:pointer", "padding:6px 16px", "border-radius:9px",
+            "font-size:11.5px", "font-weight:600",
+            primary
+              ? "background:linear-gradient(180deg,#f0c14b,#d9a132);color:#241700"
+              : "border:1px solid #ffffff33;color:#e8eef8",
+          ].join(";");
+          return b;
+        };
+        const cancel = mk("取消", false);
+        const save = mk("保存", true);
+        cancel.addEventListener("click", () => { closeProfilePanel(); });
+        save.addEventListener("click", () => {
+          setProfile(area.value);
+          try { console.log("[weather-sandbox] 画像已保存: " + String(area.value || "").slice(0, 60)); } catch (error) { /* 没有 console */ }
+          closeProfilePanel();
+        });
+        row.append(cancel, save);
+
+        wrap.append(title, hint, area, row);
+        doc.body.appendChild(wrap);
+        profilePanel = wrap;
+        try { area.focus(); } catch (error) { /* 无所谓 */ }
+      }
+      function closeProfilePanel() {
+        if (!profilePanel) return;
+        try { profilePanel.remove(); } catch (error) { /* 已移除 */ }
+        profilePanel = null;
+      }
+
+      // ---- 鱼的气泡 ----
+      // 鱼说的话：贴着输入框上方左半边的一块区域，内容完整可滚动。
+      const bubble = doc.createElement("div");
+      bubble.className = "oss-pet-bubble";
+      bubble.style.cssText = [
+        // 锚在输入框上方，不跟鱼跑：浮动定位在宿主里不可靠。
+        "position:fixed", "z-index:2147480050",
+        "padding:10px 14px", "border-radius:14px",
+        // 透明底 + 淡边框：是一块区域，不是一堆浮字。
+        "background:transparent",
+        "border:1px solid rgba(217,169,60,.45)",
+        "color:#e8eef8",
+        "text-shadow:0 1px 3px rgba(0,0,0,.85)",
+        "font:inherit", "font-size:13px", "line-height:1.7",
+        "box-sizing:border-box",
+        // 要能滚动就必须接鼠标事件；否则滚轮会穿到下面的画面上。
+        "pointer-events:auto",
+        "cursor:default",
+        "max-height:38vh", "overflow-y:auto", "overflow-x:hidden",
+        "white-space:pre-wrap", "word-break:break-word",
+        "scrollbar-width:thin", "overscroll-behavior:contain",
+      ].join(";");
+      // 气泡里的文字单独一层，方便和折叠按钮分开排。
+      const bubbleText = doc.createElement("div");
+      bubbleText.style.cssText = "padding-right:14px";
+      // 收起：气泡缩成一条金线，点金线展开。收起期间照样收消息，但不自动弹开。
+      const bubbleFold = doc.createElement("button");
+      bubbleFold.type = "button";
+      bubbleFold.textContent = "−";
+      bubbleFold.title = "收起（点金线展开）";
+      bubbleFold.style.cssText = [
+        "position:absolute", "top:2px", "right:4px",
+        "width:16px", "height:16px", "padding:0", "line-height:14px",
+        "border:none", "border-radius:6px", "background:transparent",
+        "color:inherit", "opacity:.45", "cursor:pointer",
+        "font-size:13px", "text-align:center", "font-weight:700",
+      ].join(";");
+      bubbleFold.addEventListener("mouseenter", () => { bubbleFold.style.opacity = "1"; });
+      bubbleFold.addEventListener("mouseleave", () => { bubbleFold.style.opacity = ".45"; });
+      bubbleFold.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setBubbleCollapsed(true);
+      });
+      bubble.style.position = "fixed";
+      bubble.append(bubbleText, bubbleFold);
+      bubble.style.display = "none";
+      host.append(bubble);
+
+      // ---- 收起 / 展开 ----
+      let bubbleCollapsed = false;
+      let bubbleHasContent = false;
+      const bubbleFoldBar = doc.createElement("div");
+      bubbleFoldBar.style.cssText = [
+        "position:absolute", "left:0", "right:0", "top:50%",
+        "height:3px", "margin-top:-1.5px", "border-radius:2px",
+        "background:linear-gradient(90deg, rgba(217,169,60,.15), rgba(217,169,60,.9), rgba(217,169,60,.15))",
+        "cursor:pointer", "display:none",
+      ].join(";");
+      bubbleFoldBar.title = "展开";
+      bubbleFoldBar.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setBubbleCollapsed(false);
+      });
+      bubble.append(bubbleFoldBar);
+
+      function setBubbleCollapsed(on) {
+        if (on && !bubbleHasContent) return;   // 没内容就没必要收起
+        bubbleCollapsed = !!on;
+        if (bubbleCollapsed) {
+          bubble.style.background = "transparent";
+          bubble.style.border = "1px solid transparent";
+          bubble.style.height = "14px";
+          bubble.style.maxHeight = "14px";
+          bubble.style.padding = "0";
+          bubble.style.overflow = "hidden";
+          bubbleText.style.display = "none";
+          bubbleFold.style.display = "none";
+          bubbleFoldBar.style.display = "block";
+        } else {
+          bubble.style.border = "1px solid rgba(217,169,60,.45)";
+          bubble.style.height = "";
+          bubble.style.maxHeight = "38vh";
+          bubble.style.padding = "10px 14px";
+          // 收起时设过 overflow:hidden（为了让金线不被裁），展开要复位
+          bubble.style.overflow = "";
+          bubble.style.overflowY = "auto";
+          bubble.style.overflowX = "hidden";
+          bubbleText.style.display = "";
+          bubbleFold.style.display = "";
+          bubbleFoldBar.style.display = "none";
+          // 展开时重摆一次：收起期间高度变了，位置得按新高度重算
+          try { placeBubble(); } catch (error) { /* 还没定义就算了 */ }
+        }
+        // 花费标签在收起时藏起来，展开时重新露出来（它有自己的定位逻辑）
+        if (costEl) costEl.style.display = bubbleCollapsed ? "none" : "block";
+      }
+      let bubbleTimer = 0;
+      const bubbleHide = () => {
+        if (bubbleTimer) { win.clearTimeout(bubbleTimer); bubbleTimer = 0; }
+        bubble.style.display = "none";
+        bubbleText.textContent = "";   // 只清文字，不清结构（关闭按钮要留着）
+      };
+      // 鱼每说一句，气泡跟着鱼的位置走（每 120ms 量一次，和梦境面板同一套做法）
+      let bubbleFollow = 0;
+      // 当前正在播的音频。声明在这里而不是出声那一段：气泡的「什么时候收」
+      // 要看它是否还在播，而气泡代码在上面。晚声明会撞 TDZ。
+      let voiceAudio = null;
+      const placeBubble = () => {
+        // 锚输入区座位；量不到就退到屏幕底往上 120px，不能因为读不到宿主结构就消失。
+        let seat = null;
+        try { seat = doc.querySelector("[data-composer-seat]"); } catch (error) { seat = null; }
+        // 锚顶边而不是底边：锚底边会让气泡压在输入框上。
+        let left = 0, right = win.innerWidth, seatTop = win.innerHeight - 120;
+        if (seat) {
+          try {
+            const r = seat.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) {
+              left = r.left; right = r.right; seatTop = r.top;
+            }
+          } catch (error) { /* 用兜底值 */ }
+        }
+        const halfW = Math.max(200, (right - left) / 2);
+        bubble.style.left = Math.round(left) + "px";
+        bubble.style.width = Math.round(halfW) + "px";
+        bubble.style.maxWidth = Math.round(halfW) + "px";
+        // 底边贴着输入框**顶边往上 6px**，气泡整体在输入框上方。
+        bubble.style.bottom = Math.round(win.innerHeight - seatTop + 6) + "px";
+        bubble.style.top = "auto";
+        // 花费标签贴在气泡**上沿**（气泡现在贴着输入框底边，下方没有空间），
+        // 水平对齐气泡左边。
+        if (costEl && costEl.style.display !== "none") {
+          try {
+            const r = bubble.getBoundingClientRect();
+            if (r.height > 0) {
+              costEl.style.left = Math.round(r.left) + "px";
+              costEl.style.top = Math.round(Math.max(4, r.top - 22)) + "px";
+            }
+          } catch (error) { /* 量不到就保持上次位置 */ }
+        }
+      };
+      bubbleOf = (text, finalOnly) => {
+        // 动作暗号：AI 想在说话的同时做点什么，就在句尾挂一个 [[睡]] 这类记号。
+        // 只认这 4 个，别的一律当正文保留 —— 认错会吞掉用户的话，比不识别更糟。
+        // 记号剥掉之后才进气泡，用户看到的只是一句人话。
+        const raw = String(text || "");
+        const ACTIONS = { "[[睡]]": "sleepNow", "[[看]]": "sceneryNow", "[[玩]]": "react", "[[走]]": "reactWalk" };
+        let hit = null;
+        let clean = raw;
+        for (const token of Object.keys(ACTIONS)) {
+          if (clean.indexOf(token) === -1) continue;
+          hit = ACTIONS[token];
+          clean = clean.split(token).join("");
+        }
+        clean = clean.replace(/[ \t]+\n/g, "\n").trim();
+        if (hit) {
+          try {
+            if (petScheduler && typeof petScheduler[hit] === "function") petScheduler[hit]();
+          } catch (error) { /* 调度器没起来，说话照常 */ }
+        }
+        if (!clean) return;
+        bubbleText.textContent = clean;
+        bubbleHasContent = true;
+        // 收起状态下不自动弹开：内容照常更新，但保持那条金线。
+        // 要不要看由人决定 —— 一条正在说的话不该自己把窗口撑开打断你。
+        bubble.style.display = "block";
+        // 流式更新时不要跳回顶部（用户正在往下读），只有换了一条消息才归零。
+        if (finalOnly) {
+          try { bubble.scrollTop = 0; } catch (error) { /* 无所谓 */ }
+        }
+        placeBubble();
+        // 先出气泡再出声：声音那条路抛错不能连带掐掉显示。
+        if (finalOnly) {
+          try { Promise.resolve(speakText(clean)).catch(() => {}); }
+          catch (error) { /* 出不了声不影响气泡 */ }
+        }
+        if (bubbleFollow) win.clearInterval(bubbleFollow);
+        bubbleFollow = win.setInterval(placeBubble, 120);
+        // 不自动消失：何时收起由人决定，不交给计时器。
+        if (bubbleTimer) { win.clearTimeout(bubbleTimer); bubbleTimer = 0; }
+      };
+
+      // ---- 出声 ----
+      // 本插件的 /-tts（qora-voca-zh，服务端跑 ONNX）。服务端不在就安静。
+      const QORA_TTS = "/dsh-weather-sandbox/-tts";
+      let voiceInflight = false;
+      let voiceStartedAt = 0;   // 上一次合成开始的时间，用来判断是否卡死
+      // qora 音色：F2 年轻女声 / M2 成熟男声 / M3 年轻男声。
+      // 一条会自说自话的鱼，用 M3（年轻男声，清亮）比女声更像「话痨」。
+      // 存 localStorage：换一次就一直是这个声音，重启也记得。
+      // 常量本身声明在 setImmersive 之前（那里建按钮时要用，晚声明会撞 TDZ）。
+      function getQoraVoice() {
+        try {
+          const v = win.localStorage.getItem(QORA_VOICE_KEY);
+          if (v && QORA_VOICES.indexOf(v) >= 0) return v;
+        } catch (error) { /* 读不到用默认 */ }
+        return "M3";
+      }
+      function setQoraVoice(v) {
+        try { win.localStorage.setItem(QORA_VOICE_KEY, v); } catch (error) { /* 存不下就本次生效 */ }
+      }
+
+      // 自动播放被拦时，把那一句记下来，等用户下一次交互补播。
+      // 监听常驻：切换会话后浏览器会重新要求手势。
+      let pendingSpeak = null;
+      let speakUnlocked = false;
+      function installSpeakUnlock() {
+        if (speakUnlocked) return;   // 只挂一次监听，但监听常驻不摘
+        const unlock = () => {
+          if (!pendingSpeak) return;
+          const url = pendingSpeak;
+          pendingSpeak = null;
+          // 用户已经交互过，这一次一定能播
+          try { playUrl(url, true); } catch (error) { /* 还是不行就算了 */ }
+        };
+        doc.addEventListener("pointerdown", unlock, { capture: true, passive: true });
+        doc.addEventListener("keydown", unlock, { capture: true, passive: true });
+        // 保留一次性哨兵，防止重复挂监听（不是防止补播）
+        speakUnlocked = true;
+      }
+
+      // 取回一段音频并播放。返回 true 表示真的拿到并开始播了。
+      async function playUrl(url, forced) {
+        // 带超时的 fetch：切会话时浏览器可能把请求挂起，
+        // 不给超时的话这个 await 永远不返回（连带 speakText 里的兜底也执行不到）。
+        let res;
+        try {
+          const ctrl = typeof win.AbortController === "function" ? new win.AbortController() : null;
+          const timer = ctrl ? win.setTimeout(() => ctrl.abort(), 12000) : 0;
+          try {
+            res = await fetch(url, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+          } finally {
+            if (timer) win.clearTimeout(timer);
+          }
+        } catch (error) {
+          console.warn("[weather-sandbox] 取音频失败: " + (error && error.name ? error.name : error));
+          return false;
+        }
+        if (!res.ok) return false;
+        const blob = await res.blob();
+        if (!blob || blob.size === 0) return false;
+        const objUrl = URL.createObjectURL(blob);
+        const audio = new win.Audio(objUrl);
+        // 排队播放：等上一句播完再播这一句，不打断。
+        try {
+          if (voiceAudio) {
+            const prev = voiceAudio;
+            if (!prev.ended && !prev.paused) {
+              await new Promise((done) => {
+                const finish = () => done();
+                prev.addEventListener("ended", finish, { once: true });
+                prev.addEventListener("error", finish, { once: true });
+                win.setTimeout(finish, 20000);   // 上一句卡住时最多等 20 秒
+              });
+            }
+          }
+        } catch (error) { /* 上一句有问题也不能卡死这一句 */ }
+        voiceAudio = audio;
+        const revoke = () => { try { URL.revokeObjectURL(objUrl); } catch (error) { /* 已回收 */ } };
+        audio.addEventListener("ended", revoke, { once: true });
+        audio.addEventListener("error", revoke, { once: true });
+        const played = audio.play();
+        if (played && typeof played.catch === "function") {
+          played.catch((error) => {
+            console.warn("[weather-sandbox] 播放失败: " + (error && error.name ? error.name : error));
+            // NotAllowedError = 还没有用户手势。把这一句记下来，
+            // 下一次点击/按键时补播（installSpeakUnlock 负责）。
+            if (error && error.name === "NotAllowedError" && !forced) {
+              pendingSpeak = url;
+              installSpeakUnlock();
+            }
+            revoke();
+          });
+        }
+        return true;
+      }
+
+      async function speakText(text) {
+        const clean = String(text || "").trim();
+        if (!clean) return;
+        // 上一句没回就丢弃；但超过 15 秒视为卡死放行 ——
+        // 切会话时 fetch 可能被挂起，永远不返回。
+        if (voiceInflight) {
+          if (Date.now() - voiceStartedAt < 15000) return;
+          console.warn("[weather-sandbox] 上一句合成卡住了，强制放行")
+        }
+        voiceInflight = true;
+        voiceStartedAt = Date.now();
+        try {
+          const url = QORA_TTS
+            + "?voice=" + encodeURIComponent(getQoraVoice())
+            + "&text=" + encodeURIComponent(clean);
+          const ok = await playUrl(url);
+          if (ok) return;
+          // 没拿到音频：多半是 qora 没装、Python 不在，或者这一句前端不认识（纯标点）。
+          // 不换别的引擎 —— 这个插件只认自己那一个，声音要统一。
+          console.warn("[weather-sandbox] 这一句没合成出来（qora 不可用或句子无法成音）");
+        } catch (error) {
+          console.warn("[weather-sandbox] 语音异常: " + (error && error.message ? error.message : error));
+        } finally {
+          voiceInflight = false;
+        }
+      }
+
+      // ---- 游戏：两层，不是一层 ----
+      // 第一层是目录（轻、小，从按钮往上弹）；第二层才是游戏画面（大、居中）。
+      // 合成一层的话，不玩游戏时它也挡视线；而且想换游戏得先关掉再打开。
+      // 分成两层，目录一直在，随时换；关掉画面目录也没了，画面干净。
+      //
+      // 两层都用深色毛玻璃，和面板、梦境框、日记框同一套语言：
+      // 后面的海模糊可见（说明它在世界里），颜色够深，内容不会被浪吃掉。
+      //
+      // 但「深色固定」有个毛病：正午的海和深夜的海，游戏窗颜色一模一样，
+      // 看起来像一张贴纸浮在世界上面，不像嵌在里面。所以底色跟着世界的光走：
+      //   daylight 0→100 决定明暗；天越暗，窗越暗；低日照时偏暖（黄昏那口橙）。
+      // 每秒跟一次就够 —— 光的变化本来就很慢，跟着 60fps 刷是白烧 CPU。
+      function worldTint() {
+        let d = 55;
+        let cloudy = 0;
+        try {
+          if (typeof win.__ossState === "function") {
+            const st = win.__ossState();
+            if (st && Number.isFinite(st.daylight)) d = st.daylight;
+            if (st && st.cloud && Number.isFinite(st.cloud.amount)) cloudy = st.cloud.amount;
+          }
+        } catch (error) { /* 引擎没起来：用默认 */ }
+        const t = Math.max(0, Math.min(100, d)) / 100;
+        // 亮时底子偏浅灰蓝，暗时偏深蓝黑
+        const hue = t > 0.45 ? [46, 56, 68] : [16, 20, 28];
+        // 云越多越灰（压掉一点饱和）
+        const gray = Math.max(0, Math.min(0.5, cloudy * 0.5));
+        const base = [0, 1, 2].map((i) => Math.round(hue[i] * (1 - gray) + 120 * gray));
+        // 黄昏（日照 10~40）给一点暖色，像海面反上来的光
+        const warm = t > 0.1 && t < 0.4 ? (1 - Math.abs(t - 0.25) / 0.15) * 0.35 : 0;
+        const r = Math.round(base[0] + (200 - base[0]) * warm);
+        const g = Math.round(base[1] + (140 - base[1]) * warm);
+        const b = Math.round(base[2] + (70 - base[2]) * warm);
+        // 明暗越亮，透明度略降（让海透出来）；越暗越实，字更清楚
+        const alpha = (0.78 + (1 - t) * 0.14).toFixed(3);
+        return "rgba(" + r + "," + g + "," + b + "," + alpha + ")";
+      }
+
+      function gameGlass() {
+        return [
+          "background:" + worldTint(),
+          "border:1px solid #d9a93c66",
+          "backdrop-filter:blur(14px)", "-webkit-backdrop-filter:blur(14px)",
+          "box-shadow:0 18px 56px #00000066",
+          "font:inherit", "color:#e8eef8",
+          // 底色每秒会变，给个过渡，不然像闪
+          "transition:background 900ms ease",
+        ].join(";");
+      }
+
+      // 第一层：目录。从游戏按钮正上方弹出，往左展开。
+      const gameMenu = doc.createElement("div");
+      gameMenu.className = "oss-gamemenu";
+      gameMenu.style.cssText = [
+        // 贴在游戏按钮（right:266 / bottom:14 / 高30）的正上方，右边对齐
+        "position:fixed", "right:266px", "bottom:52px", "z-index:2147480121",
+        "display:none", "flex-direction:column", "gap:3px",
+        "min-width:112px", "padding:6px", "border-radius:12px",
+        gameGlass(),
+      ].join(";");
+      doc.body.appendChild(gameMenu);
+
+      // 第二层：游戏画面。屏幕正中。
+      // 试过投影成「立在 3D 里的一块屏幕」，相机一动就晃，撤了。
+      const gameWin = doc.createElement("div");
+      gameWin.className = "oss-game";
+      gameWin.style.cssText = [
+        "position:fixed", "left:50%", "top:50%", "transform:translate(-50%,-50%)",
+        "z-index:2147480122",
+        "width:min(760px, 92vw)", "max-height:88vh",
+        "display:none", "flex-direction:column",
+        "border-radius:16px", "overflow:hidden",
+        gameGlass(),
+      ].join(";");
+      gameWin.innerHTML = [
+        '<div class="oss-game-bar" style="display:flex;align-items:center;gap:8px;padding:9px 12px;',
+        'border-bottom:1px solid #ffffff14;cursor:grab;user-select:none">',
+        '<span style="font-size:11.5px;font-weight:600;letter-spacing:.4px;color:#d9a93c">🎮</span>',
+        '<span class="oss-game-title" style="font-size:11.5px;opacity:.85"></span>',
+        '<span style="flex:1"></span>',
+        '<button type="button" class="oss-game-close" style="all:unset;cursor:pointer;',
+        'padding:2px 6px;border-radius:6px;opacity:.7;font-size:14px">×</button>',
+        '</div>',
+        '<div class="oss-game-stage" style="padding:12px;display:flex;align-items:center;',
+        'justify-content:center;overflow:auto"></div>',
+      ].join("");
+      doc.body.appendChild(gameWin);
+
+      const gameStage = gameWin.querySelector(".oss-game-stage");
+      const gameTitle = gameWin.querySelector(".oss-game-title");
+      let gameOpen = false;
+      let gameMenuOpen = false;
+      let gameTintTimer = 0;
+
+      // 游戏目录：加游戏 = 这里加一行 + 写个 setup。
+      const GAMES = [
+        { id: "bomberman", name: "炸弹人", setup: makeBomberman },
+      ];
+
+      const BOMBER_BASE = "/dsh-weather-sandbox/games/bomberman/";
+      let bomberMounted = false;
+
+      // ╔══════════════════════════════════════════════════════════════════╗
+      // ║  游戏模块 · UI 挂载 · 区块二                                      ║
+      // ║                                                                  ║
+      // ║  只负责「把游戏画面装进窗口」，不含任何 AI 逻辑。                    ║
+      // ║  游戏产物入口名（index-<hash>.js）每次构建都会变，                 ║
+      // ║  改完源码重新构建后，必须同步下面的 import 路径。                   ║
+      // ╚══════════════════════════════════════════════════════════════════╝
+      function makeBomberman() {
+        const wrap = doc.createElement("div");
+        wrap.style.cssText = "display:flex;flex-direction:column;gap:6px;width:100%;align-items:center";
+
+        const hint = doc.createElement("div");
+        hint.style.cssText = "font-size:11px;opacity:.65;text-align:center";
+        hint.textContent = "方向键移动 · X 放炸弹 · 空格引爆 · S 存档";
+
+        const host = doc.createElement("div");
+        host.id = "bomberman-container";
+        host.style.cssText = [
+          "width:100%", "max-width:1024px",
+          "border-radius:10px", "overflow:hidden", "background:#000",
+          "min-height:580px",
+        ].join(";");
+
+        wrap.append(host, hint);
+
+        const mount = async () => {
+          if (bomberMounted) return;
+          bomberMounted = true;
+          try {
+            hint.textContent = "正在加载炸弹人…";
+            await import(BOMBER_BASE + "assets/phaser-DJe_tbjO.js").catch(() => null);
+            await import(BOMBER_BASE + "assets/index-DYuv7nOp.js");
+            hint.textContent = "方向键移动 · X 放炸弹 · 空格引爆 · S 存档";
+          } catch (error) {
+            bomberMounted = false;
+            hint.textContent = "加载失败: " + (error && error.message ? error.message : error);
+          }
+        };
+
+        win.setTimeout(mount, 60);
+
+        wrap.__dispose = () => {
+          bomberMounted = false;
+          try {
+            host.innerHTML = "";
+          } catch (error) { /* 已卸载 */ }
+        };
+        return wrap;
+      }
+
+      function bomberDo(op, arg) {
+        const gm = win.__bmGame;
+        if (gm && typeof gm.act === "function") gm.act(op, arg);
+      }
+
+      function renderGameList() {
+        gameMenu.textContent = "";
+        for (const g of GAMES) {
+          const b = doc.createElement("button");
+          b.type = "button";
+          b.textContent = g.name;
+          b.style.cssText = [
+            "all:unset", "cursor:pointer", "padding:7px 10px", "border-radius:8px",
+            "font-size:11.5px", "color:#e8eef8", "opacity:.8",
+            "transition:background .15s,opacity .15s",
+          ].join(";");
+          b.addEventListener("mouseenter", () => { b.style.background = "#ffffff14"; b.style.opacity = "1"; });
+          b.addEventListener("mouseleave", () => { b.style.background = ""; b.style.opacity = ".8"; });
+          b.addEventListener("click", () => openGame(g));
+          gameMenu.appendChild(b);
+        }
+      }
+
+      function setGameMenu(on) {
+        gameMenuOpen = !!on;
+        gameMenu.style.display = gameMenuOpen ? "flex" : "none";
+      }
+
+      function openGame(g) {
+        // 选了游戏，目录就收起 —— 目录的用途已经完成，不该一直挂着。
+        setGameMenu(false);
+        gameTitle.textContent = g.name;
+        gameStage.textContent = "";
+        setGameOpen(true);
+        if (!g.setup) {
+          const hint = doc.createElement("div");
+          hint.style.cssText = "font-size:12px;opacity:.6;text-align:center;line-height:1.8";
+          hint.textContent = "「" + g.name + "」还没接上";
+          gameStage.appendChild(hint);
+          return;
+        }
+        try { gameStage.appendChild(g.setup()); }
+        catch (error) {
+          gameStage.textContent = "打开失败：" + (error && error.message ? error.message : error);
+        }
+      }
+
+      function setGameOpen(on) {
+        const was = gameOpen;
+        gameOpen = !!on;
+        // 挂到 window 上给「世界点击」那几处共享：它们定义在游戏窗之前，
+        // 拿不到闭包变量；用 typeof 判断也不够（TDZ 会抛错），所以走一个显式标记。
+        win.__ossGameOpen = gameOpen;
+        gameWin.style.display = gameOpen ? "flex" : "none";
+        // 鱼的反应：开游戏 → 走到下方、转身背对、定住；关游戏 → 转回来继续走。
+        // 只在状态真的变化时调，避免重复开窗也让它重新走一遍。
+        if (gameOpen && !was) {
+          try { petScheduler.playGame(); } catch (error) { /* 生灵没起来 */ }
+          refreshGameTint();
+        } else if (!gameOpen && was) {
+          try { petScheduler.stopGame(); } catch (error) { /* 同上 */ }
+          if (gameTintTimer) { win.clearInterval(gameTintTimer); gameTintTimer = 0; }
+        }
+      }
+
+      // 颜色跟着世界走：开窗时起一个 1 秒的定时器，关窗就停。
+      // 只在窗开着的时候跑 —— 关了还每秒算一遍颜色是纯浪费。
+      function refreshGameTint() {
+        const bg = worldTint();
+        try { gameWin.style.background = bg; } catch (error) { /* 无所谓 */ }
+        try { gameMenu.style.background = bg; } catch (error) { /* 无所谓 */ }
+        if (gameTintTimer) win.clearInterval(gameTintTimer);
+        gameTintTimer = win.setInterval(() => {
+          if (!gameOpen) {
+            win.clearInterval(gameTintTimer);
+            gameTintTimer = 0;
+            return;
+          }
+          const next = worldTint();
+          try { gameWin.style.background = next; } catch (error) { /* 无所谓 */ }
+          try { gameMenu.style.background = next; } catch (error) { /* 无所谓 */ }
+        }, 1000);
+      }
+
+      renderGameList();
+      gameWin.querySelector(".oss-game-close").addEventListener("click", () => setGameOpen(false));
+
+      // 拖标题栏移动窗口；双击回屏幕正中。
+      (() => {
+        const bar = gameWin.querySelector(".oss-game-bar");
+        let drag = null;
+        const home = () => {
+          gameWin.style.left = "50%";
+          gameWin.style.top = "50%";
+          gameWin.style.transform = "translate(-50%,-50%)";
+        };
+        bar.addEventListener("pointerdown", (e) => {
+          if (e.target.closest(".oss-game-close")) return;
+          const r = gameWin.getBoundingClientRect();
+          drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+          bar.style.cursor = "grabbing";
+          try { bar.setPointerCapture(e.pointerId); } catch (error) { /* 没有也行 */ }
+        });
+        bar.addEventListener("pointermove", (e) => {
+          if (!drag) return;
+          const w = gameWin.offsetWidth;
+          const h = gameWin.offsetHeight;
+          const x = Math.max(8, Math.min(win.innerWidth - w - 8, e.clientX - drag.dx));
+          const y = Math.max(8, Math.min(win.innerHeight - h - 8, e.clientY - drag.dy));
+          gameWin.style.left = x + "px";
+          gameWin.style.top = y + "px";
+          gameWin.style.transform = "none";
+        });
+        const stop = () => { if (drag) { drag = null; bar.style.cursor = "grab"; } };
+        bar.addEventListener("pointerup", stop);
+        bar.addEventListener("pointercancel", stop);
+        bar.addEventListener("dblclick", home);
+      })();
+
 
       // ---- 日记浮层 ----
       // 点「日记」展开的一列文字。不做翻页动画 —— 用户未必会看，先让它存在。
@@ -9586,17 +12815,23 @@ doc.addEventListener("pointerdown", onBuildDown)
       // ---- 壁纸模式下点鱼 / 点地面 ----
       // 点在身上 → 播随机「点击回应」；点在别处 → 走过去。
       // 只在沉浸态（壁纸与交互）生效：其他模式玩家在调参，不该被误触。
-      let lastPetScreen = null;      // 每帧由 place 之外的地方更新太贵，这里按需取
       const onSkyClick = (e) => {
         if (!immersive) return;
+        // 【游戏打开时，整个世界点击都让给游戏】
+        // 这条不是「多排除几个元素」，是整段短路：游戏开着的时候，
+        // 玩家点棋盘、点目录、点什么都不该让鱼跑过去 —— 他在下棋，不在遛鱼。
+        // 之所以要短路而不仅仅靠下面的 closest 判断，是因为这里的逻辑太厚，
+        // 漏掉任何一种新节点都会复发「点棋盘鱼乱跑」。
+        if (win.__ossGameOpen === true) return;
         // 【方块大陆开着时，点地面是「铺砖」，不是「让鱼走过去」】
         // 这一条是必须的：不然在方块世界里每点一下地板，鱼就会往那边跑，
         // 同时砖也放下去了 —— 玩家只是想铺地，结果鱼满场乱窜。
         // 点鱼本身（下面那段命中判定）仍然保留，因为和建筑不冲突。
         let building = false;
         try { building = readSettings().voxelVisible === true; } catch (error) { building = false; }
-        // 点在面板 / 按钮上就不算（它们自己有处理）
-        if (e.target && e.target.closest && e.target.closest("button, input, .oss-dream, .oss-panel, .oss-subpanel")) return;
+        // 点在面板 / 按钮 / 游戏窗上就不算（它们自己有处理）
+        if (e.target && e.target.closest
+          && e.target.closest("button, input, .oss-dream, .oss-panel, .oss-subpanel, .oss-game, .oss-gamemenu")) return;
         let pt = null;
         try {
           if (typeof win.__ossPetScreen === "function") pt = win.__ossPetScreen(1.0);
@@ -9681,6 +12916,11 @@ doc.addEventListener("pointerdown", onBuildDown)
       // 只管鱼，不碰天气。和其他模式的按键不冲突：只在沉浸态响应。
       const onArrowKey = (e) => {
         if (!immersive) return;
+        // 【游戏开着就把箭头键让出去】
+        // 大多数 2D 游戏用方向键操作角色。之前这里只判断 immersive，
+        // 于是游戏打开后按箭头，动的还是大肥鱼 —— 游戏根本收不到键盘。
+        // 不 preventDefault、不 return 之外的任何处理，让事件照常到达游戏。
+        if (win.__ossGameOpen === true) return;
         const t = e.target;
         // 焦点在输入框里就不拦 —— 那是用户真在打字
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
@@ -10017,6 +13257,18 @@ doc.addEventListener("pointerdown", onBuildDown)
         try { petEntity.dispose(); } catch (error) { /* 同上 */ }
         try { petScheduler.dispose(); } catch (error) { /* 同上 */ }
         try { dream.dispose(); } catch (error) { /* 同上 */ }
+        // 灵智：断开会话订阅、收气泡
+        for (const off of mindCleanup.splice(0)) { try { off(); } catch (error) { /* 已断 */ } }
+        if (mindTimer) { win.clearTimeout(mindTimer); mindTimer = 0; }
+        if (mindSub) { try { mindSub(); } catch (error) { /* 已断 */ } mindSub = null; }
+        bubbleHide();
+        if (bubbleFollow) { win.clearInterval(bubbleFollow); bubbleFollow = 0; }
+        bubble.remove();
+        try { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } } catch (error) { /* 已停 */ }
+        if (gameTintTimer) { win.clearInterval(gameTintTimer); gameTintTimer = 0; }
+        try { gameWin.remove(); gameMenu.remove(); } catch (error) { /* 已移除 */ }
+        closeProfilePanel();
+        if (costEl && costEl.parentNode) { costEl.parentNode.removeChild(costEl); costEl = null; }
         clearGlass();
         fab.remove();
         panel.remove();
@@ -10029,6 +13281,18 @@ doc.addEventListener("pointerdown", onBuildDown)
         try { petEntity.dispose(); } catch (error) { /* 同上 */ }
         try { petScheduler.dispose(); } catch (error) { /* 同上 */ }
         try { dream.dispose(); } catch (error) { /* 同上 */ }
+        for (const off of mindCleanup.splice(0)) { try { off(); } catch (error) { /* 已断 */ } }
+        if (mindTimer) { win.clearTimeout(mindTimer); mindTimer = 0; }
+        if (mindSub) { try { mindSub(); } catch (error) { /* 已断 */ } mindSub = null; }
+        bubbleHide();
+        if (bubbleFollow) { win.clearInterval(bubbleFollow); bubbleFollow = 0; }
+        if (bubble.parentNode) bubble.parentNode.removeChild(bubble);
+        try { if (voiceAudio) { voiceAudio.pause(); voiceAudio = null; } } catch (error) { /* 已停 */ }
+        if (gameTintTimer) { win.clearInterval(gameTintTimer); gameTintTimer = 0; }
+        if (gameWin.parentNode) gameWin.parentNode.removeChild(gameWin);
+        if (gameMenu.parentNode) gameMenu.parentNode.removeChild(gameMenu);
+        closeProfilePanel();
+        if (costEl && costEl.parentNode) { costEl.parentNode.removeChild(costEl); costEl = null; }
         // 【dispose 也要清所有派生节点】
         // 原来只移 fab / panel / pane 三个。
         // 但 -ai（按钮条）、-help（说明书）、-hotbar、-voxel-hud 都是

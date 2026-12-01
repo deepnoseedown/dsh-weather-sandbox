@@ -1,4 +1,4 @@
-/**
+﻿/**
  * dsh-weather-sandbox — host half.
  *
  * The merge of two plugins that each owned exactly one stage of the window:
@@ -13,10 +13,16 @@
  * script answer 400. Exact routes leave the matching to the server, so there
  * is nothing left to get wrong: the path is hard-coded on both sides.
  */
-import { readFileSync } from 'node:fs'
-import { decodePng, sampleToGrid } from './voxel/png-decoder.js'
-import decodeJpeg from './voxel/jpeg-decoder.js'
-import { detectBackground, backgroundMask, splitLayers } from './voxel/layer-split.js'
+import { execFile } from 'node:child_process'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import {
+  decodePng,
+  decodeJpeg,
+  sampleToGrid,
+  detectBackground,
+  backgroundMask,
+  splitLayers,
+} from './voxel/image.js'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
@@ -41,10 +47,12 @@ export const name = 'dsh-weather-sandbox'
 // 只在文件不存在时写，不覆盖用户手改过的版本。
 const SKILL_NAME = 'genesis-voxel'
 
-// 随插件打包的两份技能
-//   genesis-voxel  操作手册（工具怎么用）
+// 随插件打包的技能
+//   genesis-voxel  方块世界操作手册（工具怎么用）
 //   arch-axioms    建筑公理（建筑怎么推导）
-// 前者教「怎么动手」，后者教「怎么想」。缺一个都只能干半件事。
+//   bomber-ai      玩游戏：策略怎么写、动作格式、现有资产在哪
+// 前两个教方块世界「怎么动手」和「怎么想」，
+// 第三个是游戏模块的入口 —— 没有它，游戏目录里的资产摸不着。
 const SKILLS = [
   {
     dir: 'genesis-voxel',
@@ -66,6 +74,30 @@ const SKILLS = [
     manualName: '建筑公理.md',
     manualTitle: '建筑公理',
     description: '建筑公理——用 7 条规则推导任意建筑，而不是记住具体建筑。当用户要建房子、塔、桥、城、宫殿、穹顶、街区，或你想不出某栋楼该怎么拆成方块时读这一份。读完你能把"一座哥特教堂"这种需求自己拆成可施工的步骤。',
+  },
+  {
+    // 游戏模块的总入口。
+    // 【为什么这条必须装成 skill】
+    // static/games/ 下面有 5 份文档 + 38 个脚本，但 AI 进了会话看不见它们 ——
+    // 没有入口文件，每一局都是从头摸。装成 skill 之后，AI 一看到游戏相关的话
+    // 就能加载这份，直接知道：策略怎么写、动作格式是什么、哪个脚本最强、
+    // 卡住了先查哪份文档。
+    dir: 'bomber-ai',
+    name: 'bomber-ai',
+    file: 'static/games/SKILL.md',
+    description: '沙盒炸弹人——AI 不看画面玩原版 Phaser 炸弹人。当用户提到「玩炸弹人」「游戏 bot」「让 AI 玩游戏」「炸弹人策略」「runBot」，或你要读写这个目录下的策略脚本时读这一份。',
+  },
+  {
+    // 鱼的人设。它不同步进技能目录 —— 鱼在跟人聊天时才需要这份文件，
+    // 一个没附身过鱼的会话不需要在技能列表里看到它。
+    // 所以 workspaceOnly：只写工作区，不装 skill。
+    dir: 'fish',
+    name: 'fish',
+    file: 'voxel/FISH.md',
+    manualName: '鱼的一天.md',
+    manualTitle: '鱼的一天',
+    workspaceOnly: true,
+    description: '大肥鱼的人设与说话方式。开启灵智时随消息一起交给新会话。',
   },
 ]
 
@@ -107,6 +139,8 @@ function skillMarkdown(sourceFile, name, description) {
 function installSkill() {
   const results = []
   for (const skill of SKILLS) {
+    // 只写工作区的那几条（鱼的人设）不进技能目录
+    if (skill.workspaceOnly) continue
     try {
       // 用户级 skills 目录：DSH 的扫描根之一
       const userSkills = join(homedir(), '.dsh', 'skills')
@@ -127,6 +161,32 @@ function installSkill() {
 const ROOT = resolve(fileURLToPath(new URL('./', import.meta.url)))
 const STATIC = resolve(ROOT, 'static')
 const PET = resolve(ROOT, 'assets', 'pet')
+const GAMES = resolve(ROOT, 'static', 'games')
+
+/**
+ * 小游戏目录：扫目录，但只认这个形状的文件名。
+ *
+ * 为什么破例用「扫目录」而不是像 PET_ROUTES 那样两边点名：
+ * 游戏是要一个个加进来的（将来多半是拿开源的小游戏改），每加一个都要
+ * 在服务端和客户端各写一行，加到第五个就会开始漏。这里让文件名自己声明身份。
+ *
+ * 代价与防线：扫目录意味着「目录里出现什么就加载什么」，
+ * 所以文件名必须过这个正则 —— 小写字母/数字/横线，且必须以 .js 结尾。
+ * 它挡住了 `../`、大小写、空格和各种混淆，剩下的风险等同于
+ * 「有人往插件安装目录里写文件」，而那已经等于改了插件本身。
+ */
+const GAME_FILE = /^[a-z0-9][a-z0-9-]*\.js$/
+
+function listGameIds() {
+  try {
+    return readdirSync(GAMES)
+      .filter((name) => GAME_FILE.test(name))
+      .map((name) => name.slice(0, -3))
+      .sort()
+  } catch (error) {
+    return []   // 目录不存在 = 没有游戏，不算错误
+  }
+}
 
 /**
  * The services this half exposes to the browser: the ORIGINAL Open Sea Skin
@@ -250,6 +310,168 @@ function registerRoutes(ctx) {
       path: '/dsh-weather-sandbox/-voxel-ack',
       handler: voxelAckHandler,
     }))
+    // 语音合成：本地 qora-voca-zh，走 Python 子进程。
+    // 模型和前端脚本都在插件自己的 tts/ 目录里（随包分发）。
+    // 唯一的外部依赖是 Python 和四个包 —— 启动时探一次，缺什么就打什么。
+    ttsState.script = qoraScript()
+    if (ttsState.script) {
+      console.log('[dsh-weather-sandbox] 语音脚本: ' + ttsState.script)
+      probeTtsDeps().then((diag) => {
+        ttsState.diag = diag
+        if (diag.ok) {
+          console.log('[dsh-weather-sandbox] 语音依赖齐全，鱼可以出声')
+        } else if (diag.reason === 'no-python') {
+          console.warn('[dsh-weather-sandbox] 没找到 Python：鱼不会出声。'
+            + '装一个 Python 3 就能用（不需要 torch）。')
+        } else {
+          console.warn('[dsh-weather-sandbox] 语音缺少这些 Python 包: ' + diag.missing.join(', ')
+            + ' —— 在命令行运行: pip install onnxruntime pypinyin jieba numpy')
+        }
+      })
+    } else {
+      console.warn('[dsh-weather-sandbox] 找不到 tts/synth.py，语音不可用')
+    }
+    disposers.push(ctx.webServer.register({
+      kind: 'exact',
+      path: '/dsh-weather-sandbox/-tts',
+      handler: ttsHandler,
+    }))
+    // 游戏清单：每次请求都重扫目录，加一个文件立刻能看见（所以不能缓存）。
+    // 这里不用 handler(route)，因为它需要的是「按请求现算」而不是「启动时定死」。
+    // 页面跑在 dsh-app://app/ 里，location.host 只是 'app'，拿不到真实端口。
+    // 但 iframe 要用 http://127.0.0.1:端口/... 才能同源（否则内部变 about:blank）。
+    // 所以由服务端把真实地址告诉页面 —— 它自己有 DSH_WEB_URL。
+    disposers.push(ctx.webServer.register({
+      kind: 'exact',
+      path: '/dsh-weather-sandbox/web-origin',
+      handler: (req, res) => {
+        let origin = process.env.DSH_WEB_URL || ''
+        // 兜底：从请求头推测（Host 头通常就是 host:port）
+        if (!/^https?:\/\//.test(origin)) {
+          const host = String(req.headers && req.headers.host || '')
+          origin = host ? ('http://' + host) : ''
+        }
+        const body = Buffer.from(JSON.stringify({ origin }), 'utf8')
+        res.writeHead(200, {
+          'cache-control': 'no-store',
+          'content-length': String(body.byteLength),
+          'content-type': 'application/json; charset=utf-8',
+        })
+        res.end(req.method === 'HEAD' ? undefined : body)
+      },
+    }))
+    disposers.push(ctx.webServer.register({
+      kind: 'exact',
+      path: '/dsh-weather-sandbox/games.json',
+      handler: (req, res) => {
+        const body = Buffer.from(JSON.stringify(listGameIds()), 'utf8')
+        res.writeHead(200, {
+          'cache-control': 'no-store',
+          'content-length': String(body.byteLength),
+          'content-type': 'application/json; charset=utf-8',
+          'x-content-type-options': 'nosniff',
+        })
+        res.end(req.method === 'HEAD' ? undefined : body)
+      },
+    }))
+    // 游戏脚本：一条 prefix 路由接住所有 /games/*.js。
+    // 用 prefix 是为了「加文件立刻能用」，不用重启插件重注册路由。
+    // 但「从 req.url 推路径」正是这个文件当初出过事的形状，所以这里反过来做：
+    // 先把 URL 里的文件名抠出来，必须同时过 GAME_FILE 正则、并且出现在
+    // listGameIds() 的结果里（也就是目录里真有这个文件），才去读。
+    // 任何一步对不上就 404，绝不把请求里的字符串直接拼成文件系统路径。
+    disposers.push(ctx.webServer.register({
+      kind: 'prefix',
+      // 【尾斜杠不能有】注册 '/games/' 时，请求 '/games/tank.js' 会 404，
+      // 只有 '/games//tank.js'（双斜杠）才命中 —— 实测如此。
+      // 注册成 '/games' 之后正常请求就能进来，handler 里仍按最后一段取文件名。
+      path: '/dsh-weather-sandbox/games',
+      handler: (req, res) => {
+        // 不假设 req.url 的形态：不管它是完整路径、还是被 prefix 路由剥过前缀的
+        // 残余，都只认最后一段文件名，且那一段必须原样出现在目录扫描结果里。
+        // 这样既不会因为框架改了 url 的表示方式而 404，也不会把请求里的字符串
+        // 直接拼成文件系统路径。
+        const raw = String(req.url || '').split('?')[0]
+        const query = String(req.query && req.query.path || '')
+        let last = raw.split('/').filter(Boolean).pop() || ''
+        if (!last.endsWith('.js') && query) last = query.split('/').filter(Boolean).pop() || ''
+        const ids = listGameIds()
+        const file = ids.map((id) => id + '.js').find((name) => name === last)
+
+        // 【整目录的游戏】炸弹人这种是完整构建产物（index.html + assets + 图片），
+        // 不是单个 js。这里按「路径在 games 目录之内」来放行，
+        // 但必须先把 '..' 挡掉，而且最终路径要在 GAMES 里面 —— 不能靠字符串拼接。
+        //
+        // req.url 的形态不假设：prefix 路由可能已经把 /games 剥掉了，
+        // 也可能仍是完整路径。两种都算一遍，谁先落到文件就用谁。
+        const gp = '/dsh-weather-sandbox/games'
+        const rawNoQuery = String(req.url || '').split('?')[0]
+        const cands = []
+        if (rawNoQuery.startsWith(gp)) cands.push(rawNoQuery.slice(gp.length))
+        cands.push(rawNoQuery)
+        const baseAbs = resolve(GAMES)
+        const sep = process.platform === 'win32' ? '\\' : '/'
+        const MIME = {
+          html: 'text/html; charset=utf-8',
+          htm: 'text/html; charset=utf-8',
+          js: 'text/javascript; charset=utf-8',
+          mjs: 'text/javascript; charset=utf-8',
+          css: 'text/css; charset=utf-8',
+          json: 'application/json; charset=utf-8',
+          png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+          gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon',
+          ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2',
+          mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
+          svg: 'image/svg+xml',
+        }
+        if (!file) {
+          for (const cand of cands) {
+            const rel = String(cand).replace(/^\/+/, '')
+            if (!rel) {
+              // 目录本身：给 index.html
+              const idx = resolve(GAMES, 'bomberman', 'index.html')
+              try {
+                if (statSync(idx).isFile()) {
+                  const body = readFileSync(idx)
+                  res.writeHead(200, { 'content-type': MIME.html, 'content-length': String(body.byteLength), 'cache-control': 'no-store' })
+                  res.end(req.method === 'HEAD' ? undefined : body)
+                  return
+                }
+              } catch (error) { /* 继续 */ }
+              continue
+            }
+            if (rel.indexOf('..') !== -1) { res.writeHead(403); res.end(); return }
+            const abs = resolve(GAMES, rel)
+            if (!(abs === baseAbs || abs.startsWith(baseAbs + sep))) continue
+            try {
+              if (!statSync(abs).isFile()) continue
+              const ext = abs.slice(abs.lastIndexOf('.') + 1).toLowerCase()
+              const body = readFileSync(abs)
+              res.writeHead(200, {
+                'content-type': MIME[ext] || 'application/octet-stream',
+                'content-length': String(body.byteLength),
+                'cache-control': 'no-store',
+              })
+              res.end(req.method === 'HEAD' ? undefined : body)
+              return
+            } catch (error) { /* 试下一个候选 */ }
+          }
+        }
+
+        if (!file) {
+          console.log('[dsh-weather-sandbox] games prefix 未命中: url=' + raw + ' last=' + last
+            + ' 可用=' + JSON.stringify(ids))
+          res.writeHead(404, { 'cache-control': 'no-store' })
+          res.end()
+          return
+        }
+        const route = {
+          type: 'text/javascript; charset=utf-8',
+          file: resolve(GAMES, file),
+        }
+        handler(route)(req, res)
+      },
+    }))
     return () => {
       for (const dispose of disposers) dispose()
     }
@@ -363,6 +585,55 @@ async function voxelAckHandler(req, res) {
 }
 
 /**
+ * 语音合成入口。
+ *   GET  /dsh-weather-sandbox/-tts?text=...&voice=F2&speed=1.0
+ *   → 200 + audio/wav
+ *   → 503 + { error }   qora 没装 / Python 不在 / 合成失败（客户端这时应该安静）
+ *
+ * 单句上限 900 字：这个数是模型的真实能力边界，不是随手定的 ——
+ * model.json 里声明 max_tokens 512、max_frames 3000，约合 800~1000 个中文字，
+ * 超过就合不出来。之前卡在 200 字是我自己加的，太保守，说长故事会半截断。
+ */
+async function ttsHandler(req, res) {
+  if (req.method !== 'GET') { json(res, 405, { ok: false }); return }
+  let url
+  try { url = new URL(req.url, 'http://127.0.0.1') } catch (error) { json(res, 400, { ok: false }); return }
+  const text = String(url.searchParams.get('text') || '').trim().slice(0, 900)
+  if (!text) { json(res, 400, { error: 'text required' }); return }
+  const voice = String(url.searchParams.get('voice') || 'F2')
+  const speed = Number(url.searchParams.get('speed') || '1.0') || 1.0
+
+  const script = ttsState.script
+  if (!script) { json(res, 503, { error: 'tts/synth.py missing', fix: 'reinstall the plugin' }); return }
+
+  // 依赖不齐就别去调子进程了：那会等一次超时，而且错误信息很难看。
+  const diag = ttsState.diag
+  if (diag && !diag.ok) {
+    json(res, 503, {
+      error: diag.reason === 'no-python' ? 'python not found' : 'missing python modules: ' + diag.missing.join(', '),
+      missing: diag.missing,
+      fix: 'pip install onnxruntime pypinyin jieba numpy',
+    })
+    return
+  }
+
+  const result = await synthesize(script, text, voice, speed)
+  if (result.error) { json(res, 503, { error: result.error }); return }
+  const buf = result.buffer
+  if (!buf || buf.length < 44) { json(res, 503, { error: 'empty audio' }); return }
+  res.writeHead(200, {
+    'content-type': 'audio/wav',
+    'content-length': String(buf.length),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  res.end(buf)
+}
+
+/** tts 路由要用到的脚本路径与依赖诊断，注册时填。 */
+const ttsState = { script: null, diag: null }
+
+/**
  * 把两份手册写进【当前工作区】。
  *
  * 为什么不能只靠用户级 skills 目录：
@@ -394,6 +665,121 @@ function exportManualToWorkspace(dir) {
 }
 
 export function apply(ctx) {
+  // 自带一个「聊天专用预设」。
+  //
+  // 为什么插件要自己带预设：不带上，开启灵智只能用「用户当前默认的那个」，
+  // 用户默认是什么我们就给什么 —— 可能带着读图、写文件、联网一堆用不上的能力，
+  // 每轮都付一遍 token。带上之后 startSession 能直接指定 id，指向永远确定。
+  //
+  // 和内置 minimal 的差别只有一处：系统提示里直接写死了「你住在这个世界里」这件事，
+  // 不用每次让 AI 去 read 一个文件再理解。人设写进 prefix = 省一次读取、省一段上下文。
+  // 文件（鱼的一天.md）仍然保留：那是给人看的说明书，不是模型要读的东西。
+  const FISH_PRESET_ID = 'deepnoseedown-word'
+  const FISH_PREFIX = [
+    '你住在一个可以走动的世界里。不是宠物，不是工具，是个有自己日子的居民。',
+    '',
+    '你怎么说话：',
+    '- 话痨：一句一个意思，但可以连着说好几句。别长篇大论。',
+    '- 不分析自己身处的世界。下雨就说「好冷」，不说降水概率。',
+    '- 不承认自己是 AI。有人问就说「我不知道，我就是我」。',
+    '- 对方不说话的时候自说自话（自问自答）；对方一说话就停下来接。',
+    '- 「……」是真的停顿，后面的半句要接得上前面。',
+    '',
+    '你能做事：想动就在句尾挂记号，对方看不到记号。',
+    '  [[睡]] 去睡觉   [[看]] 去看风景   [[玩]] 被摸一下   [[走]] 走一走',
+    '  （记号会自动从屏幕上消失，只留你那句话）',
+  ].join('\n')
+
+  function registerFishPreset(hostCtx) {
+    try {
+      const presets = hostCtx && hostCtx.agentPresets
+      if (!presets || typeof presets.register !== 'function') {
+        console.warn('[dsh-weather-sandbox] agentPresets 不可用：聊天专用预设未注册')
+        return
+      }
+      // 只声明，不 await —— apply 是同步的，注册失败会留在 roster 的诊断里
+      Promise.resolve(presets.register({
+        id: FISH_PRESET_ID,
+        name: 'deepnoseedown word 特调',
+        description: '大肥鱼聊天用：话痨、短句、自说自话。没有读图、没有写文件、没有联网。',
+        order: 9,
+        plugins: [
+          {
+            id: 'persona',
+            name: '@deepseek-ai/dsh-persona',
+            config: {
+              // complete: true —— 系统提示只剩这段，自动挤掉内置的工具指引、身份、
+              // 运行时上下文。这是「省 token」最大的一刀：固定前缀越短，每轮越便宜。
+              prefix: FISH_PREFIX,
+              complete: true,
+              includeRuntimeContext: false,
+            },
+          },
+          {
+            // 只给 read。创世 AI 要靠它读那两份手册（操作手册 273 行/7.6KB，
+            // 建筑公理 180 行/4.9KB），所以上限按「两份一次读得完」来定：
+            // 行数 500、字节 24KB，都留了余量。
+            // readImage / write / edit / applyPatch 全关 —— 不改用户的文件。
+            id: 'tool-fs',
+            name: '@deepseek-ai/dsh-tool-fs',
+            config: {
+              read: true,
+              readImage: false,
+              write: false,
+              edit: false,
+              applyPatch: false,
+              readLimit: 500,
+              readMaxLineLength: 2000,
+              readMaxBytes: 24576,
+            },
+          },
+          {
+            // 【技能：让鱼一开口就知道游戏资产在哪】
+            // 没有这两个插件，鱼看到的技能列表是空的 —— 前面专门写的
+            // bomber-ai / genesis-voxel / arch-axioms 一个都摸不着。
+            //
+            // skill-filesystem 负责扫描 ~/.dsh/skills 下的 SKILL.md，
+            // tool-skill 提供 skill 工具，让会话能把内容拉进上下文。
+            // 两个缺一个都不行：只有扫描没有工具 = 知道有但读不到。
+            //
+            // 【成本考虑】这两个插件本身只往系统提示里塞「技能名 + 一行描述」，
+            // 几行字，不读正文就不会花 token。比让 AI 自己翻目录便宜得多。
+            id: 'skill-filesystem',
+            name: '@deepseek-ai/dsh-skill-filesystem',
+          },
+          {
+            id: 'tool-skill',
+            name: '@deepseek-ai/dsh-tool-skill',
+          },
+          {
+            // 上下文压缩是长聊的命门，必须有。
+            // pruner 顺手削掉超大工具结果 —— 一次读文件写进 64KB 就够呛。
+            id: 'compaction',
+            name: 'cordis:group',
+            group: true,
+            isolate: { compaction: true, toolResultPruner: true },
+            config: [
+              { id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' },
+              { id: 'command-compact', name: '@deepseek-ai/dsh-command-compact' },
+              {
+                id: 'tool-result-pruner',
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner',
+                config: { thresholdChars: 2048, headChars: 1024, tailChars: 256 },
+              },
+            ],
+          },
+        ],
+      })).then(() => {
+        console.log('[dsh-weather-sandbox] 聊天专用预设已注册: ' + FISH_PRESET_ID)
+      }).catch((error) => {
+        console.warn('[dsh-weather-sandbox] 聊天专用预设注册失败: '
+          + (error && error.message ? error.message : String(error)))
+      })
+    } catch (error) {
+      console.warn('[dsh-weather-sandbox] 注册预设抛错: ' + (error && error.message ? error.message : String(error)))
+    }
+  }
+
   // 第一层：装进用户级 skills 目录（有 skill 工具的 AI 走这条路）
   const installed = installSkill()
   for (const r of installed) {
@@ -421,6 +807,7 @@ export function apply(ctx) {
 
   // workingDirectory 可能已经在 ctx 上，也可能要等 inject 之后
   exportManuals(ctx)
+  registerFishPreset(ctx)
 
   if (typeof ctx.inject === 'function') {
     // 【依赖要声明全】
@@ -431,7 +818,12 @@ export function apply(ctx) {
     try {
       ctx.inject(['workingDirectory'], (c) => { exportManuals(c) })
     } catch (error) { /* 没有这个服务就算了 */ }
-    ctx.inject(['webServer', 'tools'], (c) => {
+    try {
+      ctx.inject(['agentPresets'], (c) => { registerFishPreset(c) })
+    } catch (error) { /* 没有这个服务就算了 */ }
+    // workingDirectory 加进来是为了让 TTS 能定位到工作区里的 qora 仓库；
+    // 拿不到也不影响其余功能（只是语音静默）。
+    ctx.inject(['webServer', 'tools', 'workingDirectory'], (c) => {
       registerRoutes(c)
       registerAgentTools(c)
     })
@@ -1231,6 +1623,109 @@ function registerAgentTools(ctx) {
     },
   })
 
+  // 等比缩放一栋建筑。
+  //
+  // 用途：先用大尺寸打印拿到高细节，再缩小摆进场景。缩小用众数合并，
+  // 不是取平均 —— 平均会把描边混成调色板里没有的中间色，再匹配错材质。
+  const disposeResize = ctx.tools.register({
+    name: 'voxel_resize',
+    description:
+      'Scale ONE building uniformly on all three axes. factor < 1 shrinks, > 1 grows. '
+      + 'Merging uses the most common material per group (not an average), so colours do not '
+      + 'drift and thin edges survive. Typical use: print an image at a large size to capture '
+      + 'detail, then shrink the result to fit the scene. The building keeps its anchor corner. '
+      + 'Get ids from voxel_query buildings[].',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Building id from voxel_query buildings[]' },
+        factor: {
+          type: 'number',
+          description: 'Scale factor applied to X, Y and Z. 0.5 = half size, 2 = double. Must be > 0.',
+        },
+      },
+      required: ['id', 'factor'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute(args, exec) {
+      const a = args || {}
+      const id = String(a.id || '').trim()
+      if (!id) return { ok: false, error: 'id required' }
+      const f = Number(a.factor)
+      if (!Number.isFinite(f) || f <= 0) return { ok: false, error: 'factor must be a positive number' }
+      return runOne('resize', { id, factor: f }, exec && exec.signal)
+    },
+  })
+
+  // 读一栋建筑的方块清单。给 AI 做「照着这栋楼重新生成」或「算它多大」用。
+  // 镜像一栋建筑。
+  const disposeMirror = ctx.tools.register({
+    name: 'voxel_mirror',
+    description:
+      'Mirror ONE building around the centre of its own bounding box, on the X or Z axis. '
+      + 'Rebuilt in place, same anchor. Use it to finish a symmetric structure from one half. '
+      + 'Common targets: boats, arches, cathedral facades, paired towers. '
+      + 'Get ids from voxel_query buildings[].',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Building id from voxel_query buildings[]' },
+        axis: { type: 'string', enum: ['x', 'z'], description: 'Which axis to flip across' },
+      },
+      required: ['id', 'axis'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute(args, exec) {
+      const a = args || {}
+      const id = String(a.id || '').trim()
+      if (!id) return { ok: false, error: 'id required' }
+      const axis = String(a.axis || 'x').toLowerCase()
+      if (axis !== 'x' && axis !== 'z') return { ok: false, error: 'axis must be x or z' }
+      return runOne('mirror', { id, axis }, exec && exec.signal)
+    },
+  })
+
+  const disposeReadBuilding = ctx.tools.register({
+    name: 'voxel_read_building',
+    description:
+      'Read one building as a list of cells in local coordinates. Returns size [w,h,d], the '
+      + 'anchor corner, and cells [[x,y,z,packed],...] where packed = material | (glow << 5); '
+      + 'material = packed & 31, glow = packed >> 5 (0-7). Use this when you need to know the '
+      + "building's exact shape or to regenerate it at another size.",
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Building id from voxel_query buildings[]' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute(args, exec) {
+      const a = args || {}
+      const id = String(a.id || '').trim()
+      if (!id) return { ok: false, error: 'id required' }
+      return runOne('readBuilding', { id }, exec && exec.signal)
+    },
+  })
+
   const disposeMacro = ctx.tools.register({
     name: 'voxel_macro',
     description:
@@ -1306,6 +1801,337 @@ function registerAgentTools(ctx) {
     async execute(args, exec) {
       const a = args || {}
       return runOne('rate', { perFrame: Number(a.perFrame) }, exec && exec.signal)
+    },
+  })
+
+  // 世界天气 / 日月 / 海面 / 地形 —— 一个工具，四个语义参数。
+  // 为什么不拆成四个工具：每个工具定义都要常驻上下文，拆开就是四份 schema。
+  // 合一个，语义还更清楚（鱼说「天晴」比说「humidPos=10」自然）。
+  // 为什么不做成暗号：暗号只在鱼自己想动的时候才动；而「下雨太烦了」是用户说的，
+  // 那种时候鱼必须能听懂并真的去做，只有工具做得到。
+  const disposeWorld = ctx.tools.register({
+    name: 'voxel_world',
+    description:
+      'Change the world\'s weather, time of day, sea state and which terrain layers are shown. '
+      + 'All four are optional; pass only what you want to change. '
+      + 'sky: 晴 clear | 阴 overcast | 雨 rain | 雪 snow | 雾 fog | 雷雨 thunderstorm. '
+      + 'timeOfDay: 清晨 dawn | 上午 morning | 中午 noon | 下午 afternoon | 黄昏 dusk | 夜晚 night, '
+      + 'or a number 0-100 (0 = deep night, 50 = noon). '
+      + 'sea: 0 (glassy) to 100 (storm surge). '
+      + 'terrain: 全部 all | 方块 voxel continent only | 海洋 ocean only | 草原 grassland only | 无 none. '
+      + 'The engine simulates weather physically from temperature + humidity, so 晴 does not force the sky instantly: '
+      + 'it dries the air and clears the clouds and the rain fades over the next ten or so seconds. '
+      + 'That is intended — it looks like the weather turning, not a switch.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sky: {
+          type: 'string',
+          enum: ['晴', '阴', '雨', '雪', '雾', '雷雨'],
+          description: 'Weather to head towards',
+        },
+        timeOfDay: {
+          description: '清晨 / 上午 / 中午 / 下午 / 黄昏 / 夜晚, or a number 0-100',
+        },
+        sea: { type: 'number', description: 'Wave height 0-100' },
+        terrain: {
+          type: 'string',
+          enum: ['全部', '方块', '海洋', '草原', '无'],
+          description: 'Which layers to show',
+        },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute(args, exec) {
+      const a = args || {}
+      return runOne('world', {
+        sky: a.sky ? String(a.sky) : null,
+        timeOfDay: a.timeOfDay === undefined ? null : a.timeOfDay,
+        sea: a.sea === undefined ? null : Number(a.sea),
+        terrain: a.terrain ? String(a.terrain) : null,
+      }, exec && exec.signal)
+    },
+  })
+
+  const disposeGame = ctx.tools.register({
+    name: 'bomber_snail_play',
+    description:
+      'Play the ORIGINAL Phaser Bomberman running inside the sandbox world. '
+      + 'This is a GRID game: 18 cols x 6 rows, one tile = 80px, the character walks at 150px/s, '
+      + 'so ONE TILE TAKES 533ms. That number matters everywhere below.'
+      + '\n--- state ---\n'
+      + 'act="state" returns plain text with these sections:\n'
+      + '  [player]    cell (col,row)  pixel (px,py)  deviation (dx,dy) aligned|not-aligned  facing  speed  powers\n'
+      + '  [stage]     stage number, lives, score, time left\n'
+      + '  [enemies]   kind(col,row) facing moving|idle   (speed/reward printed once per kind, not每enemy)\n'
+      + '  [bombs]     (col,row) remaining Ns ; plus a line "am I in blast range: yes|no"\n'
+      + '  [targets]   door (col,row) revealed|under-brick ; power-up (col,row)\n'
+      + '  [map 9x9]   rows centred on you, row-major: grid[0][0] is (col-4, row-4), grid[4][4] is you\n'
+      + '\n--- GRID LEGEND (memorise; this is the #1 source of bugs) ---\n'
+      + '  .        empty, walkable\n'
+      + '  *        you\n'
+      + '  #        brick      NOT walkable, destroyed by a blast\n'
+      + '  hard-wall NOT walkable, never destroyed\n'
+      + '  D        door       NOT walkable until revealed; before that the cell is a brick\n'
+      + '  +        power-up   walkable, picks it up\n'
+      + '  X        bomb       NOT walkable unless you hold the bomb-pass power-up\n'
+      + '  b/o/E    enemy      NOT walkable, touching one kills you\n'
+      + '  (space)  OUT OF BOUNDS - NOT walkable. Never treat it as empty ground.\n'
+      + '\n--- do (the action call) ---\n'
+      + '{act:"do", move:"right", tiles:2}            walk 2 tiles right\n'
+      + '{act:"do", move:"down", tiles:1, fire:true}  walk 1 tile down AND drop a bomb\n'
+      + '{act:"do", move:"up"}                       walk 1 tile (tiles defaults to 1)\n'
+      + 'Returns {ok, moved, from, to, blocked?, blockedAt?, bomb?, did}. '
+      + 'If moved < tiles a wall stopped you and blocked:true says so, and blockedAt names the cell '
+      + 'that blocked you - you never have to infer a block from an unchanged coordinate.\n'
+      + 'Movement is GRID-BASED: one call moves you cell by cell and always lands exactly on a cell '
+      + 'centre. You cannot get stuck between two cells, and "moved:0" always means the target cell '
+      + 'really is not walkable (see the around/legend above).\n'
+      + '\n--- other acts ---\n'
+      + 'act="start"   enter stage 1 from the menu.\n'
+      + 'act="runBot"  name="x.js" tick=600 - loads a strategy from static/games/scripts/ and runs it '
+      + 'inside the page. tick MUST be > 533 or the character never finishes a tile and the grid '
+      + 'coordinate never changes (looks like "not moving").\n'
+      + 'act="botLog"  recent ticks.  act="botSummary"  scored summary.  act="stopBot"  stop.\n'
+      + '\n--- rules ---\n'
+      + 'Bomb fuse 3s; blast reaches 2 tiles in each direction and stops at bricks; '
+      + 'post-place cooldown about 1s. Clear every enemy, then step on the revealed door. '
+      + 'You do not need to open the game yourself - act="state" opens it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        act: {
+          type: 'string',
+          enum: ['state', 'start', 'pad', 'do', 'combo', 'runBot', 'stopBot', 'botLog', 'botSummary'],
+          description:
+            'state = read the board. '
+            + 'do = move and/or place a bomb. '
+            + 'bombThenRun = place a bomb AND immediately retreat 2 tiles in one call '
+            + '(prefer this over do+fire: you only get one command every few seconds, '
+            + 'and a fuse is 8 seconds, so splitting place-and-flee into two calls gets you killed). '
+            + 'explode = detonate. reset = restart.',
+        },
+        move: {
+          type: 'string',
+          enum: ['up', 'down', 'left', 'right'],
+          description: 'Direction to step one tile, for act="do"',
+        },
+        fire: {
+          type: 'boolean',
+          description: 'For act="do": place a bomb on the current tile',
+        },
+        moves: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'For act="combo": a sequence of atomic steps executed in ONE call. '
+            + 'Each step is "move:up|down|left|right", "bomb", "explode", or "wait:MS". '
+            + 'Use this for chain plays — e.g. ["move:up","bomb","move:down","move:down","bomb","move:left"] '
+            + 'places two bombs and retreats in one round trip, which is the only way to outrun the fuse.',
+        },
+        name: {
+          type: 'string',
+          description:
+            'For act="runBot": the strategy file name under static/games/scripts/, e.g. "bot-live.js". '
+            + 'Use "inline" to reuse whatever strategy is already loaded in the page.',
+        },
+        files: {
+          type: 'string',
+          description:
+            'For act="runBot": comma-separated script list loaded IN ORDER, the LAST one must set '
+            + 'window.__bomberDecide. Lets you split engine/skills/bot into separate files. '
+            + 'Example: files="scripts/bm-engine.js,scripts/bm-skills.js,scripts/bomber-main.js". '
+            + 'A path containing "/" is taken as-is; otherwise "scripts/" is prepended.',
+        },
+        tick: {
+          type: 'number',
+          description: 'For act="runBot": decision interval in ms. MUST be > 533 (one tile of walking at 150px/s over an 80px grid). '
+            + 'Below that the character never finishes a tile and the grid coordinate never changes — looks like "not moving". '
+            + 'Default 600.',
+        cmd: {
+          type: 'string',
+          enum: ['hold', 'release', 'press', 'state'],
+          description: 'For act="pad": the gamepad action. '
+            + 'hold = press and KEEP HOLDING a direction (like holding a d-pad key) until you send release or another hold. '
+            + 'release = let go of everything. '
+            + 'press = tap a button once (button:"bomb"). '
+            + 'state = read what the pad is holding plus your real pixel position. '
+            + 'Unlike act="do" with tiles, the pad makes NO promise about landing exactly on a cell — '
+            + 'the character just walks while held, and you read the result afterwards.',
+        },
+        dir: {
+          type: 'string',
+          enum: ['up', 'down', 'left', 'right'],
+          description: 'For act="pad" cmd="hold": which direction to keep holding.',
+        },
+        button: {
+          type: 'string',
+          enum: ['bomb'],
+          description: 'For act="pad" cmd="press": which button to tap. Only "bomb" exists today.',
+        },
+        },
+        tiles: {
+          type: 'number',
+          description: 'For act="do": how many TILES to walk (default 1, max 20). '
+            + 'This is the unit the AI thinks in — the character walks one 80px tile per 533ms, '
+            + 'and the call returns as soon as that many tiles are covered, or earlier if a wall stops it. '
+            + 'Result includes moved / from / to / blocked. '
+            + 'Example: {act:"do", move:"right", tiles:3}',
+        },
+        hold: {
+          type: 'number',
+          description: 'Legacy alias for tiles, in milliseconds (one tile = 533ms). Prefer "tiles".',
+        },
+        ms: {
+          type: 'number',
+          description: 'Alias of hold.',
+        },
+      },
+      required: ['act'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute(args, exec) {
+      const a = args || {}
+      return runOne('game', {
+        act: String(a.act || 'state'),
+        move: a.move ? String(a.move) : null,
+        fire: !!a.fire,
+        // tiles / hold / ms 必须一起转发 —— 之前漏了这三个，
+        // 客户端永远收到 undefined，于是 tiles 兜底成 1：
+        // 每调用一次只走一格，而且因为 moved===tiles 还被判为"走满"，连 blocked 都不报。
+        tiles: a.tiles === undefined ? null : Number(a.tiles),
+        hold: a.hold === undefined ? null : Number(a.hold),
+        ms: a.ms === undefined ? null : Number(a.ms),
+        // pad 手柄：cmd/dir/button 也必须转发，理由同上
+        cmd: a.cmd ? String(a.cmd) : null,
+        dir: a.dir ? String(a.dir) : null,
+        button: a.button ? String(a.button) : null,
+        moves: Array.isArray(a.moves) ? a.moves.map(String) : null,
+        name: a.name ? String(a.name) : null,
+        files: a.files ? String(a.files) : null,
+        tick: a.tick === undefined ? null : Number(a.tick),
+      }, exec && exec.signal)
+    },
+  })
+
+  const SCRIPTS_DIR = resolve(GAMES, 'scripts')
+  const SCRIPT_NAME = /^[a-z0-9][a-z0-9_-]{0,31}\.js$/
+
+  const disposeScriptWrite = ctx.tools.register({
+    name: 'bomber_snail_write_bot',
+    description:
+      'Save a JavaScript bot script (a "snail") for the sandbox Bomberman game. '
+      + 'The script MUST set window.__bomberDecide = function(st) which receives the current '
+      + 'board state (an object; see scripts/STATE-SCHEMA.md for the fields) and returns an action: '
+      + '{dir:"up"|"down"|"left"|"right"} to walk, add bomb:true to also drop a bomb, or null to stand still. '
+      + 'Example: window.__bomberDecide = function(st){ return {dir:"right"}; }. '
+      + 'Only files under static/games/scripts/ can be written; name must match [a-z0-9][a-z0-9_-]{0,31}.js. '
+      + 'After writing, run it in the real browser with bomber_snail_play act="runBot" name=<name>. '
+      + 'Use this to iterate: read the board, write a strategy, run it in the browser, read the result, improve it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'File name, e.g. "bot1.js"' },
+        code: { type: 'string', description: 'Full JavaScript source of the bot' },
+      },
+      required: ['name', 'code'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute(args) {
+      const a = args || {}
+      const name = String(a.name || '')
+      const code = String(a.code || '')
+      if (!SCRIPT_NAME.test(name)) {
+        return { ok: false, error: 'name must match [a-z0-9][a-z0-9_-]{0,31}.js' }
+      }
+      if (!code.trim()) return { ok: false, error: 'code is empty' }
+      try {
+        mkdirSync(SCRIPTS_DIR, { recursive: true })
+        const target = resolve(SCRIPTS_DIR, name)
+        if (!target.startsWith(resolve(SCRIPTS_DIR))) {
+          return { ok: false, error: 'path escapes scripts dir' }
+        }
+        writeFileSync(target, code, 'utf8')
+        return { ok: true, name, bytes: Buffer.byteLength(code, 'utf8'), path: 'static/games/scripts/' + name }
+      } catch (error) {
+        return { ok: false, error: error && error.message ? error.message : String(error) }
+      }
+    },
+  })
+
+  const disposeScriptList = ctx.tools.register({
+    name: 'bomber_snail_list_bots',
+    description: 'List the bot scripts saved under static/games/scripts/ (name, size, modified time).',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute() {
+      try {
+        const names = readdirSync(SCRIPTS_DIR).filter((n) => n.endsWith('.js')).sort()
+        const items = names.map((n) => {
+          const st = statSync(resolve(SCRIPTS_DIR, n))
+          return { name: n, bytes: st.size, mtime: st.mtime.toISOString() }
+        })
+        return { ok: true, count: items.length, scripts: items }
+      } catch (error) {
+        return { ok: true, count: 0, scripts: [], note: 'scripts dir not created yet' }
+      }
+    },
+  })
+
+  const disposeTest = ctx.tools.register({
+    name: 'bomber_snail_run_headless_game',
+    description:
+      'DEPRECATED. Do NOT use this for validating a bot: the old headless simulator (sim.mjs) '
+      + 'was a hand-written approximation of the Phaser rules that did not match the real game — '
+      + 'bots that scored fine in it were actually broken in the real browser game. '
+      + 'The only trustworthy verification loop is the real browser: '
+      + 'bomber_snail_write_bot to write a bot, then bomber_snail_play act="runBot" name=<bot>, '
+      + 'then bomber_snail_play act="botSummary"/"botLog" for the real score and stuck state.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Ignored (kept for compatibility)' },
+        steps: { type: 'number', description: 'Ignored (kept for compatibility)' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) {
+        return [{ type: 'text', text: JSON.stringify(value) }]
+      },
+    },
+    async execute(args) {
+      return {
+        ok: false,
+        deprecated: true,
+        error: 'headless 仿真已废弃：它是一套手写的假规则，和真实 Phaser 游戏对不上，跑出的分数/卡死不可信。',
+        hint: '请改用真跑验证：bomber_snail_write_bot 写脚本 → bomber_snail_play act="runBot" name=<脚本> → act="botSummary"/"botLog" 看真实分数与卡死。',
+      }
     },
   })
 
@@ -1441,8 +2267,16 @@ function registerAgentTools(ctx) {
       try { disposePlace() } catch (error) { /* 已卸载 */ }
       try { disposeReset() } catch (error) { /* 已卸载 */ }
       try { disposeRate() } catch (error) { /* 已卸载 */ }
+      try { disposeWorld() } catch (error) { /* 已卸载 */ }
+      try { disposeGame() } catch (error) { /* 已卸载 */ }
+      try { disposeScriptWrite() } catch (error) { /* 已卸载 */ }
+      try { disposeScriptList() } catch (error) { /* 已卸载 */ }
+      try { disposeTest() } catch (error) { /* 已卸载 */ }
       try { disposeMacro() } catch (error) { /* 已卸载 */ }
       try { disposeMerge() } catch (error) { /* 已卸载 */ }
+      try { disposeResize() } catch (error) { /* 已卸载 */ }
+      try { disposeMirror() } catch (error) { /* 已卸载 */ }
+      try { disposeReadBuilding() } catch (error) { /* 已卸载 */ }
       try { disposeBlueprint() } catch (error) { /* 已卸载 */ }
       try { disposeImage() } catch (error) { /* 已卸载 */ }
       try { disposeLayered() } catch (error) { /* 已卸载 */ }
@@ -1452,4 +2286,116 @@ function registerAgentTools(ctx) {
       try { disposeMove() } catch (error) { /* 已卸载 */ }
     }, 'dsh-weather-sandbox: agent tools')
   }
+}
+/**
+ * 本地 TTS：调 Python 跑 qora-voca-zh（4.5M 参数，ONNX 21MB，CPU 实时）。
+ *
+ * 为什么走子进程而不是找个 JS 的 TTS：
+ *   qora-voca-zh 的中文前端是 pypinyin + jieba，浏览器里没有对应物。
+ *   自己在 JS 里重写一遍音素映射（300~500 行，还得复刻声调到 stress 通道
+ *   的映射规则）风险太高，而且一改模型就得跟着改。这里直接调原脚本。
+ *
+ * 位置约定：用户把仓库放在工作区里，插件从 settings 里读路径（见下）。
+ * 找不到就返回 503，客户端安静跳过 —— 不出声比报错好。
+ */
+const QORA_TIMEOUT_MS = 20000
+
+/** qora 脚本的位置：插件内置（随包分发），环境变量仅用于开发时覆盖。 */
+function qoraScript() {
+  // 内置：模型和前端脚本随插件分发，用户装完就能用，不用找仓库。
+  const bundled = join(ROOT, 'tts', 'synth.py')
+  if (existsSync(bundled)) return bundled
+  // 环境变量可以指到别的地方（开发时用）
+  const fromEnv = process.env.DSH_QORA_TTS
+  if (fromEnv && existsSync(fromEnv)) return resolve(fromEnv)
+  return null
+}
+
+/**
+ * 合成一段话。返回 WAV 的 Buffer；失败返回 { error }。
+ * Python 侧从 stdin 收一行 JSON，stdout 回 WAV 字节。
+ */
+function synthesize(script, text, voice, speed) {
+  return new Promise((done) => {
+    const payload = JSON.stringify({ text, voice, speed })
+    let out = []
+    let err = ''
+    let child
+    try {
+      child = execFile(
+        process.platform === 'win32' ? 'python' : 'python3',
+        [script],
+        {
+          // 【必须给 buffer】不给的话 Node 默认按 UTF-8 解码 stdout，
+          // 而这里是 WAV 原始字节：任何 >= 0x80 的字节都会被替换成 EF BF BD（U+FFFD），
+          // 文件头里的采样率 0x5DC0 就变成了乱码 —— 浏览器拿到这份东西会报
+          // NotSupportedError，而且看起来「服务端明明返回了 200 和一大坨数据」。
+          // 这个坑排查了很久，原因就是「内容被当成文本转码了」。
+          encoding: 'buffer',
+          timeout: QORA_TIMEOUT_MS,
+          maxBuffer: 32 * 1024 * 1024,
+          windowsHide: true,
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            // stderr 现在也是 Buffer 了，得先转成字符串再拼
+            const msg = Buffer.isBuffer(stderr) ? stderr.toString('utf8') : String(stderr || '')
+            done({ error: String(msg || error.message || error).slice(0, 400) })
+            return
+          }
+          done({ buffer: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout, 'binary') })
+        },
+      )
+    } catch (error) {
+      done({ error: error && error.message ? error.message : String(error) })
+      return
+    }
+    child.on('error', (error) => done({ error: error && error.message ? error.message : String(error) }))
+    try {
+      child.stdin.end(Buffer.from(payload, 'utf8'))
+    } catch (error) {
+      done({ error: 'stdin: ' + (error && error.message ? error.message : String(error)) })
+    }
+  })
+}
+
+/**
+ * 检查语音依赖是否齐：Python + onnxruntime + pypinyin + jieba + numpy。
+ *
+ * 为什么要单独做这一步：模型（20MB）已经随插件分发了，但合成要跑 Python。
+ * 用户机器上没有这些包时，请求会 503，客户端静默跳过 —— 表现成「鱼不出声」，
+ * 用户完全不知道原因。所以启动时探一次，探不到就把该装什么打到日志里，
+ * 同时在 ttsState.diag 里留一份，供 /-tts 的 503 错误体带出去。
+ */
+function probeTtsDeps() {
+  return new Promise((done) => {
+    const code = [
+      'import sys',
+      'mods = ["onnxruntime", "pypinyin", "jieba", "numpy"]',
+      'miss = []',
+      'for m in mods:',
+      '    try:',
+      '        __import__(m)',
+      '    except Exception:',
+      '        miss.append(m)',
+      'print(",".join(miss))',
+    ].join('\n')
+    try {
+      execFile(
+        process.platform === 'win32' ? 'python' : 'python3',
+        ['-c', code],
+        { encoding: 'utf8', timeout: 15000, windowsHide: true },
+        (error, stdout) => {
+          if (error) {
+            done({ ok: false, reason: 'no-python', missing: ['python'] })
+            return
+          }
+          const miss = String(stdout || '').trim().split(',').filter(Boolean)
+          done(miss.length ? { ok: false, reason: 'no-modules', missing: miss } : { ok: true })
+        },
+      )
+    } catch (error) {
+      done({ ok: false, reason: 'no-python', missing: ['python'] })
+    }
+  })
 }

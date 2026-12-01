@@ -1,4 +1,4 @@
-# 依赖与构建产物（插件本身零依赖，这些目录不该进仓库）
+﻿# 依赖与构建产物（插件本身零依赖，这些目录不该进仓库）
 node_modules/
 .pnpm-store/
 
@@ -19,3 +19,7 @@ Thumbs.db
 # 日志
 *.log
 npm-debug.log*
+
+# Python 编译缓存
+__pycache__/
+*.pyc

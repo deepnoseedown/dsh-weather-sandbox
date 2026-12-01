@@ -1,0 +1,501 @@
+import { Physics, Scene } from 'phaser';
+
+// Interfaces
+import { IGameInitialStage } from '@game/common/interfaces/IGameInitialStage';
+import { IGameSaved } from '@game/common/interfaces/IGameSaved';
+
+// Sprites
+import { Player } from '@game/sprites/player/Player';
+import { Wall } from '@game/sprites/wall/Wall';
+import { Bomb } from '@game/sprites/bomb/Bomb';
+import { BombGroup } from '@game/sprites/bomb/BombGroup';
+import { Enemy } from '@game/sprites/enemy/Enemy';
+import { EnemyGroup } from '@game/sprites/enemy/EnemyGroup';
+
+// Managers
+import { GameRulesManager } from '@game/managers/GameRulesManager';
+import { MapManager } from '@game/managers/MapManager';
+import { PowerUpManager } from '@game/managers/PowerUpManager';
+import { SaveGameManager } from '@game/managers/SaveGameManager';
+
+// Enums
+import { GAME_STAGE_ENUM } from '@game/common/enums/GameStageEnum';
+
+// AI 状态桥：把游戏状态映射成文本，让不看画面的 AI 也能玩
+import { installBombermanBridge } from '@game/bridge';
+
+/**
+ * This class is the codebase of the game
+ */
+export class Game extends Scene {
+  // Core variables to set up the game and player (number of lifes, time, powerups, etc.)
+  private _gameStage!: IGameInitialStage;
+  private _savedGame: IGameSaved | null;
+
+  // Elemens different to sprites or groups are called "Managers"
+  private _gameRulesManager!: GameRulesManager;
+  private _mapManager!: MapManager;
+  private _powerUpManager!: PowerUpManager;
+  private _saveGameManager!: SaveGameManager;
+
+  // Sprites
+  private _player!: Player;
+  private _bombGroup!: BombGroup;
+  private _enemiesGroup!: EnemyGroup;
+
+  constructor() {
+    super('Game');
+
+    this._savedGame = null;
+  }
+
+  init(gameStage: IGameInitialStage) {
+    this._gameStage = gameStage;
+    this._savedGame = SaveGameManager.getLoadedGame();
+  }
+
+  create() {
+    // Add core instances of the game
+    this._mapManager = new MapManager({
+      scene: this,
+      world: this.physics.world,
+      gameStage: this._gameStage,
+      savedGame: this._savedGame
+    });
+
+    this._bombGroup = new BombGroup({
+      scene: this,
+      world: this.physics.world,
+      wallBuilderManager: this._mapManager.wallBuilderManager
+    });
+
+    this._player = new Player({
+      scene: this,
+      x: 60,
+      y: 120,
+      bombGroup: this._bombGroup,
+      gameStage: this._gameStage,
+      savedGame: this._savedGame
+    });
+
+    // 【AI 可走性注入】
+    // 把「从这一格能不能走到那一格」交给玩家。之后 AI 走格子时，玩家自己会拒绝
+    // 任何走不通的移动 —— 穿墙在入口就被关掉了，不需要事后检查。
+    //
+    // ⚠ 判定必须基于「边」而不是「格」：砖站在两格中间，只看目标格会漏掉它。
+    this._player.canWalkCell = (col: number, row: number) => {
+      const grid = this._mapManager.walkableGrid;
+      if (!grid || row < 0 || row >= grid.length) return false;
+      const line = grid[row];
+      if (!line || col < 0 || col >= line.length) return false;
+      return line[col] === true;
+    };
+    this._player.canStepTo = (fromCol: number, fromRow: number, toCol: number, toRow: number) =>
+      this._mapManager.canStep(fromCol, fromRow, toCol, toRow);
+
+    this._enemiesGroup = new EnemyGroup({
+      scene: this,
+      world: this.physics.world,
+      player: this._player,
+      wallBuilderManager: this._mapManager.wallBuilderManager,
+      gameStage: this._gameStage,
+      savedGame: this._savedGame
+    });
+
+    this._powerUpManager = new PowerUpManager({
+      scene: this,
+      player: this._player,
+      bombGroup: this._bombGroup,
+      gameStage: this._gameStage
+    });
+
+    this._gameRulesManager = new GameRulesManager({
+      scene: this,
+      gameStage: this._gameStage,
+      player: this._player,
+      enemiesGroup: this._enemiesGroup
+    });
+
+    this._saveGameManager = new SaveGameManager({
+      scene: this,
+      gameStage: this._gameStage,
+      player: this._player,
+      enemiesGroup: this._enemiesGroup,
+      mapManager: this._mapManager
+    });
+
+    // Set up colliders and overlap events
+
+    // Add boundaries between the layermap and player
+    this.physics.add.collider(this._player, this._mapManager.mapLayer);
+
+    // Add boundaries between the any bomb and player
+    this.physics.add.collider(
+      this._player,
+      this._bombGroup,
+      undefined,
+      (player, _) => {
+        const _player = player as Player;
+
+        return !_player.hasBombPassPowerUp;
+      },
+      this
+    );
+
+    // Add boundaries between the any soft wall and player
+    this.physics.add.collider(
+      this._player,
+      this._mapManager.wallsGroup,
+      undefined,
+      (player, _) => {
+        const _player = player as Player;
+
+        return !_player.hasWallPassPowerUp;
+      },
+      this
+    );
+
+    // These two events are the same for "crossroads" and "roads"
+    // It allows save the last tile (little part of the map) passed by the player
+    // it allow know where to put the bomb using the right center position ...
+    this.physics.add.overlap(
+      this._player,
+      this._mapManager.crossroads,
+      (_, tile) => {
+        const _tile = tile as Physics.Arcade.Image;
+
+        if (_tile.body) {
+          this._player.lastTilePassedPosition = {
+            x: Math.floor(_tile.body.center.x),
+            y: Math.floor(_tile.body.center.y)
+          };
+        }
+      },
+      (_, tile) => {
+        const _tile = tile as Physics.Arcade.Image;
+
+        return this._player.validateTileOverlap(_tile);
+      },
+      this
+    );
+
+    this.physics.add.overlap(
+      this._player,
+      this._mapManager.roads,
+      (_, tile) => {
+        const _tile = tile as Physics.Arcade.Image;
+
+        if (_tile.body) {
+          this._player.lastTilePassedPosition = {
+            x: Math.floor(_tile.body.center.x),
+            y: Math.floor(_tile.body.center.y)
+          };
+        }
+      },
+      (_, tile) => {
+        const _tile = tile as Physics.Arcade.Image;
+
+        return this._player.validateTileOverlap(_tile);
+      },
+      this
+    );
+
+    // If player touches any enemy, it dies
+    this.physics.add.overlap(
+      this._player,
+      this._enemiesGroup,
+      () => {
+        this._gameRulesManager.lose();
+      },
+      undefined,
+      this
+    );
+
+    // If player touches is reached out by any explosion, it dies
+    this.physics.add.overlap(
+      this._player,
+      this._bombGroup.explosionGroup,
+      () => {
+        this._gameRulesManager.lose();
+      },
+      () => {
+        return !this._player.hasFlamePassPowerUp;
+      },
+      this
+    );
+
+    // These events avoid the enemies stay in the same position forever
+    // It moves the enemy in the opposite direction
+    this.physics.add.collider(
+      this._enemiesGroup,
+      this._bombGroup,
+      (enemy, _) => {
+        const _enemy = enemy as Enemy;
+
+        _enemy.retraceMotion();
+      },
+      undefined,
+      this
+    );
+
+    this.physics.add.collider(
+      this._enemiesGroup,
+      this._mapManager.mapLayer,
+      (enemy, _) => {
+        const _enemy = enemy as Enemy;
+
+        _enemy.retraceMotion();
+      },
+      undefined,
+      this
+    );
+
+    this.physics.add.collider(
+      this._enemiesGroup,
+      this._mapManager.wallsGroup,
+      (enemy, _) => {
+        const _enemy = enemy as Enemy;
+
+        _enemy.retraceMotion();
+      },
+      (enemy, _) => {
+        const _enemy = enemy as Enemy;
+
+        return !_enemy.enemyData.hasWallPassPowerUp;
+      },
+      this
+    );
+
+    // If any enemy is aligned with the center of a "crossroad" it can perform movements in any direction
+    this.physics.add.overlap(
+      this._enemiesGroup,
+      this._mapManager.crossroads,
+      (enemy, crossroad) => {
+        const _crossroad = crossroad as Physics.Arcade.Sprite;
+        const _enemy = enemy as Enemy;
+
+        const crossroadPos = {
+          x: _crossroad.body?.center.x ?? 0,
+          y: _crossroad.body?.center.y ?? 0
+        };
+
+        _enemy.lastCrossroadTouched = {
+          x: crossroadPos.x,
+          y: crossroadPos.y
+        };
+
+        // Perform motion
+        _enemy.dispatchMotion();
+      },
+      (enemy, crossroad) => {
+        const _enemy = enemy as Enemy;
+        const _crossroad = crossroad as Physics.Arcade.Sprite;
+
+        const tilePos = {
+          x: _crossroad.body?.center.x ?? 0,
+          y: _crossroad.body?.center.y ?? 0
+        };
+
+        // Is enemy center aligned with the tile center?
+        return _enemy.validateCrossroadOverlap({
+          x: tilePos.x,
+          y: tilePos.y
+        });
+      },
+      this
+    );
+
+    // If the explosion reaches out any bomb it will explode
+    this.physics.add.overlap(
+      this._bombGroup.explosionGroup,
+      this._bombGroup,
+      (_, bomb) => {
+        const _bomb = bomb as Bomb;
+
+        this._bombGroup.exploitByBomb(_bomb);
+      },
+      undefined,
+      this
+    );
+
+    // Tese two events do the same,
+    // Detect if the center of the player is aligned with the door or powerup, then is taken
+    this.physics.add.overlap(
+      this._player,
+      this._mapManager.powerUp,
+      (_, powerUp) => {
+        const _powerUp = powerUp as Physics.Arcade.Sprite;
+        const powerUpId = _powerUp.getData('powerUpId') as number;
+
+        const extraPoints = this._powerUpManager.addPowerUp(powerUpId);
+
+        this._gameRulesManager.score += extraPoints;
+
+        _powerUp.destroy();
+      },
+      (player, powerUp) => {
+        const _player = player as Player;
+        const _powerUp = powerUp as Physics.Arcade.Image;
+
+        if (_player.body && _powerUp.body) {
+          const playerCenterX = Math.round(_player.body.center.x);
+          const playerCenterY = Math.round(_player.body.center.y);
+          const powerUpCenterX = Math.floor(_powerUp.body.center.x);
+          const powerUpCenterY = Math.floor(_powerUp.body.center.y);
+
+          const deltaX = Math.abs(playerCenterX - powerUpCenterX);
+          const deltaY = Math.abs(playerCenterY - powerUpCenterY);
+
+          return deltaX <= 5 && deltaY <= 5;
+        }
+
+        return false;
+      },
+      this
+    );
+
+    this.physics.add.overlap(
+      this._player,
+      this._mapManager.door,
+      () => {
+        if (this._enemiesGroup.getLength() === 0) this._gameRulesManager.win();
+      },
+      (player, door) => {
+        const _player = player as Player;
+        const _door = door as Physics.Arcade.Image;
+
+        return (
+          _player.body &&
+          _door.body &&
+          Math.floor(_player.body.center.x) ===
+            Math.floor(_door.body.center.x) &&
+          Math.floor(_player.body.center.y) === Math.floor(_door.body.center.y)
+        );
+      },
+      this
+    );
+
+    // If the explosion touches the door it will free a random number of enemies
+    this.physics.add.overlap(
+      this._bombGroup.explosionGroup,
+      this._mapManager.door,
+      () => {
+        const door = this._mapManager.door;
+
+        // Disable physics on the door temporary
+        door.disableBody(false);
+
+        setTimeout(() => {
+          door.enableBody(false);
+        }, 3000);
+
+        if (door.body) {
+          this._enemiesGroup.addRandomByPosition(
+            door.body.center.x,
+            door.body.center.y
+          );
+        }
+      },
+      () => {
+        // This validation is to execute the event only once!
+        // Otherwise there will be too many enemies there!
+        const _door = this._mapManager.door;
+
+        return _door.body?.enable && _door.visible;
+      },
+      this
+    );
+
+    // If the explosion reaches out any enemy, it dies
+    this.physics.add.overlap(
+      this._bombGroup.explosionGroup,
+      this._enemiesGroup,
+      (_, enemy) => {
+        const _enemy = enemy as Enemy;
+
+        _enemy.kill();
+
+        this._gameRulesManager.score += _enemy.enemyData.rewardPoints;
+
+        if (
+          this._enemiesGroup.getTotalUsed() === 0 &&
+          this._gameStage.stage === GAME_STAGE_ENUM.FINAL_BONUS
+        ) {
+          this._gameRulesManager.win();
+        }
+      },
+      (_, enemy) => {
+        const _enemy = enemy as Enemy;
+
+        return !_enemy.hasTemporalShield;
+      },
+      this
+    );
+
+    // If the explosion reaches out any enemy, it will be destroyed
+    this.physics.add.collider(
+      this._bombGroup.explosionGroup,
+      this._mapManager.wallsGroup,
+      (_, wall) => {
+        const _wall = wall as Wall;
+
+        // ⚠ 必须在 kill() 之前取坐标：
+        //   kill() 内部会 disableBody(false) + 播动画 + destroy，
+        //   之后再读 _wall.body.center 拿到的是坏值（或 undefined），
+        //   导致 freeCell 解锁到错误的格子 —— 表现就是「明明炸开了，还是走不过去」。
+        const wallCenterX = _wall.body ? Math.floor(_wall.body.center.x) : null;
+        const wallCenterY = _wall.body ? Math.floor(_wall.body.center.y) : null;
+
+        _wall.kill();
+
+        // Check if the wall hides the door ot powerup, then show it
+        if (_wall.getData('hasDoor')) {
+          const door = this._mapManager.door;
+
+          door.disableBody(false);
+
+          setTimeout(() => {
+            door.enableBody(false);
+          }, 3000);
+
+          door.setVisible(true);
+        }
+
+        if (_wall.getData('hasPowerUp')) {
+          this._mapManager.powerUp.setVisible(true);
+        }
+
+        // Update map of free positions
+        // It's important to know there to put the bomb or control the explosion range
+        if (wallCenterX !== null && wallCenterY !== null) {
+          this._mapManager.wallBuilderManager.addPositionFree(wallCenterX, wallCenterY);
+
+          // 同步解锁 AI 用的可走格子表。
+          // 砖炸开了，这一格就能走了 —— 不给 AI 解锁的话，它会以为那里永远是墙。
+          this._mapManager.freeCell(wallCenterX, wallCenterY);
+        }
+      },
+      undefined,
+      this
+    );
+
+    // 【AI 状态桥】
+    // 到这里所有实体和碰撞都建好了，正是把状态暴露出去的时候。
+    // 挂上去之后 window.__bmSnapshot() 就能把整个战场说成一段文本，
+    // window.__bmAct() 接受 move/bomb/explode 三类指令。
+    // 游戏本身的行为一行没改 —— 不调这两个函数，它和原版完全一样。
+    installBombermanBridge(this, {
+      player: this._player as any,
+      enemies: this._enemiesGroup as any,
+      map: this._mapManager as any,
+      bombs: this._bombGroup as any,
+      rules: this._gameRulesManager as any,
+      stage: this._gameStage as any
+    });
+  }
+
+  update() {
+    this._player.addControlsListener();
+    this._saveGameManager.addControlsListener();
+  }
+}

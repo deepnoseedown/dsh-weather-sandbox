@@ -1,97 +1,34 @@
-// ============================================================
+﻿// ============================================================
 //  VOXEL TERRAIN — 创世大陆
 //
-//  96 × 96 米的世界，0.5 米一格（192 × 128 × 192 格）。
-//  底座铺在 y=0，向上留 64 米建造空间。
+//  世界尺寸由下方 SIZE / HEIGHT / CELL 决定，格数是它们算出来的，
+//  本注释不写具体数字 —— 数字写在两处必然有一处过期。
 //
+//  底座铺在 y=0，向上是建造空间。
 // ============================================================
-//  【原则零 · 永不删除 · 创世模块总设计原则】
+//  总原则：建造链路里不出现 AI。
 //
-//  ─────────────────────────────────────────────────────────
-//
-//      一切以节省 token 为最高原则。
-//
-//      只有 token 省到极致，世界才能极致复杂。
-//
-//  ─────────────────────────────────────────────────────────
-//
-//  这不是一句口号，是这个世界能不能长大的唯一前提。
-//
-//  一个需要 AI 参与每一次建造的世界，复杂度受制于用户的余额：
-//  每盖一栋楼都在扣钱，用户就会省着用；用得少，世界就一直是几栋楼。
-//
-//  反过来，当建造本身不消耗任何 AI 资源时，用户想盖多少盖多少 ——
-//  一百栋、一千栋、一片城。复杂度才真正开始涌现。
-//
-//
-//  一、怎么判断一件事该不该消耗 token
-//
-//  把功能拆成步骤，逐步问：
-//
-//      这个步骤用代码写死，会不会出错？
-//
-//      · 不会（纯计算）  → 代码做。0 token，且永远正确。
-//      · 会（要判断）    → AI 做。这是它唯一擅长的事，token 花得值。
-//
-//  实例：
-//
-//      图片的每一格该用什么颜色   → 代码。最近邻匹配，纯算术。
-//      「这张图放在哪里好看」     → AI。是审美判断，算不出来。
-//      把 1600 块精确平移 99 格   → 代码。逐块改坐标，不会错。
-//      「挪到最里面的左角」       → AI。需要理解「最里面」指什么。
-//      按图纸复制一栋楼           → 代码。形状固定，复用即可。
-//      「我想要一个哥特教堂」     → AI。需要把需求拆成结构。
-//
-//
-//  二、由此得到的分工：AI 是设计顾问，不是施工队
-//
-//      人   ── 给意图（"把这张照片放到最里面"）
-//      AI   ── 把意图翻译成参数，只在需要判断的地方出现
-//      代码 ── 把参数变成方块，全程不消耗任何 AI 资源
-//
-//  「0 token 建造」不是省出来的 —— 是那条链路上根本不存在 AI。
-//
-//
-//  三、常见做法为什么是错的
-//
-//  「AI 聪明，什么都让它做」听起来合理，实际是把确定性计算也派给 AI：
-//  慢、贵、而且会算错（曾经让 AI 手算一个四合院的坐标，整个院子歪了）。
-//
-//  判断类的事硬写成代码同样错 —— 比如「自动摆得好看」的启发式，
-//  通常又丑又僵。该交给 AI 的就交给 AI，别省这点 token。
-//
-//  分界线只有一条：能不能用确定的算式回答。
-//
-//
-//  四、加新功能时怎么用这条原则
-//
-//  先把功能拆成步骤，逐步问「谁做」。
-//  会发现大部分步骤根本不需要 AI —— 那些地方一旦写了 AI 调用，
-//  就是在给自己制造成本、延迟、和不稳定。
-//
-//  任何「每次建造都要经过 AI」的设计，都是违反原则零的。
+//  纯计算的事（图片每格取什么颜色、把建筑平移多少格）用代码做，
+//  零 token 且不会错。需要判断的事（"放哪好看"、"要一座哥特教堂"）
+//  才交给 AI。分界线只有一条：能不能用确定的算式回答。
 //
 // ============================================================
 //
-//  设计要点（改之前先读）：
+//  改之前先读这四条：
 //
 //  1. 相机固定方向和俯角，只允许推拉（滚轮改距离）。
-//     目的：和海洋/草地保持同一地平线，看起来是同一个世界。
-//     如果允许自由旋转，地平线会和主世界对不上，像两个拼贴的画面。
-//     另外相机不监听鼠标，所以不会和界面抢 pointer-events。
+//     和海洋/草地共用同一地平线，看起来才是同一个世界。
+//     相机不监听鼠标，也不会和界面抢 pointer-events。
 //
-//  2. 底座是【一整块平面】，砖缝在 shader 里用 fract() 算。
-//     192×192=36864 块砖，如果每块都做几何会炸；砖缝在片元里算只有 5 行代码，
-//     伪影来自「越远越密」——这正是纵深感的来源，也是它看起来像真地面的原因。
+//  2. 底座是一整块平面，砖缝在片元着色器里用 fract() 算。
+//     逐块做几何会炸；片元里算只要几行，而且远处的密纹正好是纵深感的来源。
 //
-//  3. 一切都要能被主世界的光照着。
-//     底座读主世界的太阳方向/颜色/天空色（由引擎每帧传进来），
-//     不自己发明光照，否则它会和旁边的海/草像两个世界。
+//  3. 光照必须用主世界传进来的值（太阳方向/颜色/天空色），
+//     不自己发明，否则方块和海/草会像两个世界贴在一起。
 //
-//  4. 24 色，不是六色。
-//     六色全是高饱和鲜艳色，装不下照片 —— 深蓝头发 rgb(25,45,91) 到「蓝」的
-//     距离 179，到「绿」只有 141，整幅人像会变成绿色。加了深色/浅色/灰阶之后
-//     这类颜色才有归宿。改调色板要同时改四处（见下方 MATERIALS 的注释）。
+//  4. 调色板是 24 色，改它要同时改四处：着色器 palette()、MATERIALS、
+//     index.js 的 CUBE_PALETTE、client 的 IMG_PALETTE。
+//     四处顺序必须一致——材质号是它们之间的公共契约。
 //
 //  重入保护：宿主可能把 <script> 重新插回页面，包 IIFE + 自杀旧实例。
 // ============================================================
@@ -107,25 +44,21 @@
   // ============================================================
   //  一、世界参数
   // ============================================================
-  // 底座尺寸 = 草地直径（96 米）。海洋 420 米、草地 96 米，
-  // 方块大陆取和草地一样的占地面积，视觉上才像「同一块地上的第三样东西」。
-  const SIZE = 96          // 米，X 和 Z 同宽
-  // 米，向上留的建造空间。
+  // 底座尺寸取满海洋直径，整片海面都是可建区域。
   //
-  // 【为什么从 32 加到 64】
-  // 图片是竖着挂在世界里的，它的高度直接受 Y 轴格数限制。
-  // 32 米 = 64 格，一张图最多 64 格高 —— 480×262 的照片只能做成 64×35，
-  // 猫的耳朵和眼睛都被平均掉，只剩一团白。
-  //
-  // 加到 64 米 = 128 格，同样的图能做成 128×70，细节翻倍。
-  // 相机不受影响（CAM_BASE_EYE 是固定值，不读 HEIGHT），
-  // 只有世界边界、vkey、分桶上限跟着变，全都是动态算的。
+  // 面积变大不增加开销：底座是一个大 quad + 片元里算砖缝，永远 6 个顶点。
+  // 分桶数量会涨，但空桶在 draw 里直接跳过；真实开销只取决于
+  // 你实际建了多少方块，由 MAX_VOXELS 兜底。
+  const SIZE = 420         // 米，X 和 Z 同宽
+
+  // 向上留的建造高度。图片是竖着挂的，高度直接受 Y 轴格数限制：
+  // 64 米 = 128 格，一张图最高能做到 128 格，细节才够。
+  // 相机不受影响（CAM_BASE_EYE 是固定值，不读 HEIGHT）。
   const HEIGHT = 64        // 米
-  // 【格子大小】改这一个数，格数/桶/上限全部跟着变。
-  //   1.0 米 → 96×96×32   格位 29 万，凉亭 689 块
-  //   0.5 米 → 192×192×64 格位 236 万，凉亭约 5500 块
-  // 用户要的是「同样面积放更多建筑」，所以取 0.5。
-  // 代价是方块数 ×8、生成时间 ×8 —— 但这是 AI 建，不是人点，可接受。
+
+  // 格子大小。改这一个数，格数 / 桶数 / 上限全部自动派生。
+  // 取 0.5 是为了在同样面积里放更多建筑；代价是方块数翻倍，
+  // 但建造由代码完成，不受人工点击速度限制。
   const CELL = 0.5         // 米/格
 
   // 底座铺在 y=0 平面，中心在原点。相机从 +Z 方向看过来。
@@ -402,19 +335,16 @@ void main() {
 
   // ---- 世界格坐标 ----
   //
-  // 【米 和 格 是两件事】
-  // 之前这里写的是 GRID_X = SIZE —— 把"米数"直接当"格数"，
-  // 只在 CELL=1 的时候碰巧成立。格子一改小就全错。
-  //
-  // 现在拆开：
-  //   世界物理尺寸：SIZE 米 × SIZE 米 × HEIGHT 米（不变）
-  //   格子大小：    CELL 米（0.5）
+  // 【米 和 格 是两件事，不能混】
+  //   世界物理尺寸：SIZE 米 × SIZE 米 × HEIGHT 米
+  //   格子大小：    CELL 米
   //   格坐标范围：  格数 = 米数 / CELL
   //
-  // 改 CELL 只需要动这一个数，格数、桶数、上限全部自动跟着派生。
-  const GRID_X = Math.round(SIZE / CELL)      // 192（0.5 米格）
-  const GRID_Y = Math.round(HEIGHT / CELL)    // 128
-  const GRID_Z = Math.round(SIZE / CELL)      // 192
+  // 改 SIZE 或 CELL 只需要动那一个数，格数、桶数、上限全部自动派生。
+  // 这里不写具体格数 —— 写了就会和上面的常量脱节。
+  const GRID_X = Math.round(SIZE / CELL)
+  const GRID_Y = Math.round(HEIGHT / CELL)
+  const GRID_Z = Math.round(SIZE / CELL)
 
   // 全局硬上限。
   // 1 米格时 20 万够用；0.5 米格下格位总数是 236 万，
@@ -760,6 +690,10 @@ void main() {
   let voxUVP = null
   let voxUSun = null
   let voxUFog = null
+  let voxUSunDir = null
+  let voxUSkyTop = null
+  let voxUSkyHorizon = null
+  let voxUCamPos = null
 
   // ---- 单位立方体的 6 个面（每面 2 三角 = 6 索引） ----
   // 顶点顺序不重要（不开背面剔除时都能画到），但为了 CULL_FACE 正确，
@@ -807,8 +741,10 @@ in vec3 aPos;
 in vec3 aNormal;
 in vec3 aOffset;
 in float aColor;
+in vec3 aGrad;
 uniform mat4 uViewProj;
 out vec3 vNormal;
+out vec3 vGrad;
 out float vColor;
 out vec3 vWorld;
 out vec3 vLocal;   // -0.5..0.5 inside the unit cube, used for the edge outline
@@ -816,6 +752,7 @@ void main() {
   vec3 world = aOffset + aPos;
   vWorld = world;
   vNormal = aNormal;
+  vGrad = aGrad;
   vColor = aColor;
   vLocal = aPos;
   gl_Position = uViewProj * vec4(world, 1.0);
@@ -824,12 +761,19 @@ void main() {
   const FS_VOXEL = `#version 300 es
 precision highp float;
 in vec3 vNormal;
+in vec3 vGrad;
 in float vColor;
 in vec3 vWorld;
 in vec3 vLocal;     // position inside the unit cube, -0.5..0.5
 uniform vec3 uSunColor;
 uniform vec3 uCamPos;
 uniform float uFog;
+// 光照升级：和地面着色器用同一套输入，方块和底板才像同一个世界的两样东西。
+// 之前方块只有 uSunColor，于是只有"三档死明暗 × 太阳色"，
+// 太阳转到背面、天变暗、黄昏偏橙，方块全都反应不出来。
+uniform vec3 uSunDir;        // 太阳方向（单位向量）
+uniform vec3 uSkyTop;        //  zenith 天空色
+uniform vec3 uSkyHorizon;    // 地平线天空色
 out vec4 o;
 
 // 24 colours: the original six (Rubik's cube) plus light/dark/mid variants.
@@ -866,7 +810,12 @@ vec3 palette(int i) {
 }
 
 void main() {
-  int mi = int(vColor + 0.5);
+  // vColor 是打包整数：低 5 位材质号，高 3 位发光档。
+  //   packed = mat | (glow << 5)，最大 247，float32 精确可表示。
+  // 打包后 VBO 每实例仍是 4 个 float，存储和渲染管线都不用改。
+  int packed = int(vColor + 0.5);
+  int mi = packed & 31;          // 材质 0..23
+  int glowStep = packed >> 5;    // 发光档 0..7，0 = 不发光
   // Three-step shading by face normal. Cheap, and it is what makes a cube
   // read as a cube instead of a flat sticker.
   float shade = vNormal.y > 0.5 ? 1.0 : (vNormal.y < -0.5 ? 0.45 : 0.72);
@@ -909,12 +858,53 @@ void main() {
   float w = max(fwidth(edgeDist), 1e-5);
   float border = 1.0 - smoothstep(0.004, 0.004 + w * 1.2, edgeDist);
 
-  vec3 col = base * shade * max(uSunColor, vec3(0.22));
+  // 发光档 0..7，映射到 0..1。0 档不发光。
+  float emissive = float(glowStep) / 7.0;
+
+  // ---- 光照 ----
+  // 和地面共用一套模型：方向光算朝向，天空光补背光面。
+  // 两个输入都由引擎每帧传入，这里不造任何常量色。
+  float ndl = max(dot(normalize(vNormal * 3.0 + vGrad), normalize(uSunDir)), 0.0);
+  // 0.35 底光：完全背光的面也留一点，否则背面墙是死黑
+  vec3 sunLit = uSunColor * (0.35 + 0.65 * ndl);
+  // 朝上的面吃天顶色，朝下的面吃地平线色
+  float up = normalize(vNormal * 3.0 + vGrad).y * 0.5 + 0.5;
+  vec3 skyLit = mix(uSkyHorizon, uSkyTop, up) * 0.45;
+
+  vec3 col = base * (sunLit + skyLit);
+  // 三档朝向明暗只留 1/4 权重做辅助：没有它，相邻等亮的正交面
+  // 在某些角度会糊成一片，看不出立方体
+  col *= mix(1.0, shade, 0.12);
+
+  // ---- 自发光 ----
+  // 发光要让颜色更纯，不是更白。所以先以亮度为轴提饱和，再加亮。
+  // 直接加亮会把三通道一起抬高，颜色趋向白。
+  vec3 glowCol = base;
+  {
+    float gl = dot(glowCol, vec3(0.2126, 0.7152, 0.0722));
+    glowCol = mix(vec3(gl), glowCol, 1.0 + 0.6 * emissive);
+    glowCol = clamp(glowCol, 0.0, 1.0);
+  }
+  // 8 档线性，满档 2.2（档 N 的系数 = N/7 × 2.2）。
+  // 三通道都高的颜色（白、黄、粉）满档时会趋白，这是纯色加光的必然，
+  // 单通道低的颜色（青、蓝）反而更艳。
+  col += glowCol * emissive * 2.2;
+  // 保底：发光方块不比自身颜色暗
+  col = max(col, base * emissive);
   // Darken the rim to 0.55 (was 0.35).
   // 0.35 crushed the edge nearly to black, which reads as a gap between
   // blocks - like they are floating apart. 0.55 keeps the material colour
   // recognisable at the rim while the seam is still perfectly visible.
-  col = mix(col, col * 0.55, border);
+  // 自发光材质不吃边线压暗 —— 否则格子亮暗交替，看起来像没发光
+  col = mix(col, col * mix(1.0, 0.55, 1.0 - emissive), border);
+
+  // ---- ACES 色调映射 ----
+  // 太阳色本身超过 1.0（白天 ×1.6、黄昏 ×2.6），乘到 base 上会溢出。
+  // 直接截断会把过亮的颜色压成纯白、丢掉色相。ACES 曲线把亮部平滑收进
+  // 0..1，同时保住中间调的通道比例。海洋和方块共用同一条曲线。
+  // 0.85 是曝光补偿：这个值下颜色最接近调色板原色。
+  vec3 x = col * 0.85;
+  col = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 
   // Distance fade so the far edge of a large build melts into the sky.
   float d = length(vWorld - uCamPos);
@@ -960,6 +950,10 @@ void main() {
     voxUVP = gl.getUniformLocation(voxProg, 'uViewProj')
     voxUSun = gl.getUniformLocation(voxProg, 'uSunColor')
     voxUFog = gl.getUniformLocation(voxProg, 'uFog')
+    voxUSunDir = gl.getUniformLocation(voxProg, 'uSunDir')
+    voxUSkyTop = gl.getUniformLocation(voxProg, 'uSkyTop')
+    voxUSkyHorizon = gl.getUniformLocation(voxProg, 'uSkyHorizon')
+    voxUCamPos = gl.getUniformLocation(voxProg, 'uCamPos')
     // uCamPos 每帧传，见 drawVoxels
 
     // 每个桶：一个实例缓冲 + 一个 VAO（属性配置同模板，只是换实例缓冲）
@@ -985,12 +979,18 @@ void main() {
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
       const aOff = gl.getAttribLocation(voxProg, 'aOffset')
       gl.enableVertexAttribArray(aOff)
-      gl.vertexAttribPointer(aOff, 3, gl.FLOAT, false, 16, 0)
+      gl.vertexAttribPointer(aOff, 3, gl.FLOAT, false, 28, 0)
       gl.vertexAttribDivisor(aOff, 1)
       const aCol = gl.getAttribLocation(voxProg, 'aColor')
       gl.enableVertexAttribArray(aCol)
-      gl.vertexAttribPointer(aCol, 1, gl.FLOAT, false, 16, 12)
+      gl.vertexAttribPointer(aCol, 1, gl.FLOAT, false, 28, 12)
       gl.vertexAttribDivisor(aCol, 1)
+      const aGrad = gl.getAttribLocation(voxProg, 'aGrad')
+      if (aGrad >= 0) {
+        gl.enableVertexAttribArray(aGrad)
+        gl.vertexAttribPointer(aGrad, 3, gl.FLOAT, false, 28, 16)
+        gl.vertexAttribDivisor(aGrad, 1)
+      }
 
       gl.bindVertexArray(null)
     }
@@ -999,16 +999,22 @@ void main() {
 
   // ---- 写入 / 删除 ----
   // 只改数据、打脏标，不碰 GL。真正的重建在 flushVoxels() 里。
-  function setVoxel(x, y, z, colorIdx, buildId) {
+  // glow：发光档 0..7，省略 = 0（不发光）。
+  // 打包进同一个整数：低 5 位材质号，高 3 位发光档。
+  // 这样 voxels 的 value 仍然是整数、VBO 仍然是 4 个 float，
+  // 整个存储和渲染管线一行都不用改 —— 只多了一个可以逐格调的属性。
+  function setVoxel(x, y, z, colorIdx, buildId, glow) {
     if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) return false
     if (!inBounds(x, y, z)) return false
     const k = vkey(x, y, z)
     if (voxels.has(k)) return false          // 已有方块，不覆盖（要改色请先删）
     if (voxels.size >= MAX_VOXELS) return false   // 硬上限
 
-    voxels.set(k, colorIdx | 0)
+    const g = Number.isFinite(glow) ? Math.max(0, Math.min(7, Math.round(glow))) : 0
+    const stored = (colorIdx | 0) | (g << 5)
+    voxels.set(k, stored)
     // 记进撤销栈：撤销这条「放置」= 把它删掉
-    noteCell(x, y, z, colorIdx | 0, true)
+    noteCell(x, y, z, stored, true)
     const bid = buildId || 'default'
     let set = buildings.get(bid)
     if (!set) { set = new Set(); buildings.set(bid, set) }
@@ -1035,6 +1041,14 @@ void main() {
     return [x, y, z]
   }
 
+  // 打包值 → 纯材质号。
+  // voxels 里存的是 mat | (glow << 5)，凡是【按材质做事】的地方
+  // （仓库计数、材质名、调色板查表）都必须先过这一道，
+  // 否则 247 这种值会被当成材质号，仓库直接拒收、砖凭空消失。
+  function matOf(stored) {
+    return (stored | 0) & 31
+  }
+
   // 拆掉一块，并按材质回收到仓库。
   // 【所有拆除都必须走这里】—— 挖一块、拆一栋、一键清空，三条路统一在这收砖，
   // 否则就会出现「有的拆法给砖、有的不给」，玩家会觉得砖凭空消失。
@@ -1046,7 +1060,7 @@ void main() {
     voxels.delete(k)
     voxelOwner.delete(k)
     // 回收入库（按材质计数，不记坐标）
-    addStock(mat, 1)
+    addStock(matOf(mat), 1)   // 打包值先解包，否则仓库认不出这个材质
     // 记进撤销栈：撤销这条「删除」= 把砖放回去
     noteCell(x, y, z, mat, false)
     // 从所有建筑里摘掉（一般只属于一个，但稳妥起见全扫）
@@ -1136,7 +1150,7 @@ void main() {
     //    这里扫的是「不属于任何建筑」的零散方块）
     let n = 0
     for (const [k, mat] of voxels) {
-      addStock(mat, 1)
+      addStock(matOf(mat), 1)   // 打包值先解包
       n++
       const [x, , z] = unkey(k)
       markDirtyAt(x, z)
@@ -1187,7 +1201,7 @@ void main() {
     const x0 = bx * BUCKET_CELLS, x1 = x0 + BUCKET_CELLS
     const z0 = bz * BUCKET_CELLS, z1 = z0 + BUCKET_CELLS
 
-    const data = new Float32Array(BUCKET_CAP * 4)
+    const data = new Float32Array(BUCKET_CAP * 7)
     let n = 0
     for (const [k, color] of voxels) {
       // 还原坐标
@@ -1209,7 +1223,7 @@ void main() {
       }
       if (!visible) continue
 
-      const o = n * 4
+      const o = n * 7
 
       // 【格坐标 → 世界米】
       // 乘 CELL：格子越小，同样格数占的米数越少。
@@ -1222,6 +1236,29 @@ void main() {
       data[o + 1] = y * CELL + CELL * 0.5 + CELL * 0.01
       data[o + 2] = z * CELL + CELL * 0.5 - HALF
       data[o + 3] = color
+      // 邻域梯度：在 3×3×3 的 26 个邻居里"找空"。
+      // 每个空格贡献一个背离它的方向，距离越远权重越小（1 或 0.5）。
+      // 只看 6 个正交邻居时，梯度只有 0/±1 几档，曲面明暗还是阶梯；
+      // 26 个一起算能得到连续的梯度，法线才会真正平滑过渡。
+      {
+        let gx = 0, gy = 0, gz = 0
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              if (dx === 0 && dy === 0 && dz === 0) continue
+              if (voxels.has(vkey(x + dx, y + dy, z + dz))) continue
+              // 斜对角贡献小一些，避免棱角被掰得太软
+              const w = (dx && dy) || (dx && dz) || (dy && dz) ? 0.5 : 1.0
+              gx += dx * w
+              gy += dy * w
+              gz += dz * w
+            }
+          }
+        }
+        data[o + 4] = gx
+        data[o + 5] = gy
+        data[o + 6] = gz
+      }
       n++
       if (n >= BUCKET_CAP) break
     }
@@ -1230,7 +1267,7 @@ void main() {
     const vbo = bucketVbo[bid]
     if (vbo) {
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
-      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 4), gl.DYNAMIC_DRAW)
+      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * 7), gl.DYNAMIC_DRAW)
       gl.bindBuffer(gl.ARRAY_BUFFER, null)
     }
     bucketDirty[bid] = 0
@@ -1291,7 +1328,12 @@ void main() {
     gl.uniformMatrix4fv(voxUVP, false, cam.viewProj)
     gl.uniform3fv(voxUSun, sun)
     gl.uniform1f(voxUFog, Number.isFinite(e.fog) ? e.fog : 0)
-    gl.uniform3fv(gl.getUniformLocation(voxProg, 'uCamPos'), cam.eye)
+    gl.uniform3fv(voxUCamPos, cam.eye)
+    // 光照输入：太阳方向和天空色。缺值时给安全默认（朝上、灰蓝），
+    // 否则第一帧的 uniform 还是 0，画面会全黑。
+    if (voxUSunDir) gl.uniform3fv(voxUSunDir, e.sunDir || [0.0, 1.0, 0.0])
+    if (voxUSkyTop) gl.uniform3fv(voxUSkyTop, e.zenith || [0.45, 0.60, 0.85])
+    if (voxUSkyHorizon) gl.uniform3fv(voxUSkyHorizon, e.horizon || [0.78, 0.85, 0.92])
 
     for (let i = 0; i < BUCKET_COUNT; i++) {
       if (bucketInst[i] === 0) continue
@@ -1413,49 +1455,21 @@ void main() {
   // 引擎交进来的那张 canvas。滚轮是否接管相机要看它。
 
 
-  // ---- 两个子开关 ----
-  // part: "plate"（底座/大陆）或 "build"（建筑）
-  //
-  // 【两个都关 = 整个大陆关掉】
-  // 这是用户定的规矩：底座和建筑都不显示了，那这层东西就等于不存在，
-  // 不该还占着相机、还响应滚轮。
-  // 反过来，只要有一个还开着，整层就活着。
-  // 引擎在 init 之后会把 canvas 交进来。
-  //
-  // 【这个函数必须存在，即使什么都不做】
-  // ocean-engine.js 里是这么调的：
-  //     voxelPass.bindCanvas(canvas)
-  //     if (!voxelPass.init(gl)) voxelPass = null
-  // 两句在同一个 try 块里。如果 bindCanvas 不存在，第一句就抛 TypeError，
-  // 被 catch 吞掉，init 永远不执行，ready 永远是 false ——
-  // 表现就是「方块大陆整个不显示，而且控制台只有一条不显眼的警告」。
-  //
-  // 本版本相机不接受拖拽，不需要 pointer 事件，但接口形状要保持。
-  // 引擎在 init 之后会把 canvas 交进来。
-  //
-  // 【为什么必须记住它】
-  // 滚轮是否该接管相机，判据是「鼠标是不是落在这张 canvas 上」。
-  // 不记下来就判断不了，只能退回「排除法」，而排除法会连对话框一起抢。
-  //
-  // 注意：这个函数必须存在，即使什么都不做 —— ocean-engine 里
-  //   voxelPass.bindCanvas(canvas)
-  //   if (!voxelPass.init(gl)) ...
-  // 两句在同一个 try 里。函数不存在第一句就抛 TypeError，
-  // init 永远不执行，整个方块大陆不显示。
-  function bindCanvas() {
-    // 不需要记住 canvas 了 —— 滚轮改用「光标是否在可滚区域」判断。
-    // 但这个函数必须存在：ocean-engine 里 bindCanvas 和 init 在同一个 try 里，
-    // 它不存在第一句就抛 TypeError，init 永远不执行，整个方块大陆不显示。
-  }
+  // bindCanvas：ocean-engine 在 init 之前调用它。它必须存在——
+  // 那句和 init 在同一个 try 块里，函数缺失会抛 TypeError 被吞掉，
+  // init 永远不执行，整个方块大陆不显示。本版本不需要 canvas 本身，
+  // 滚轮改按光标所在区域判断。
+  function bindCanvas() {}
 
-  // 显示/隐藏辅助网格（砖缝）。底座本身永远在。
-  // ocean-engine.js 每拍都会调它，接口必须存在 —— 少了这一句，
-  // 那一次调用会抛 TypeError，和 bindCanvas 是同一类问题。
+  // 显示/隐藏辅助网格（砖缝）。底座本身不受影响。
+  // ocean-engine 每拍都会调，接口必须存在。
   function setGrid(on) {
     showGrid = !!on
     return showGrid
   }
 
+  // 两个子开关：part = "plate"（底座/大陆）或 "build"（建筑）。
+  // 两个都关 = 整层退场（归还相机、摘掉滚轮）；只要有一个开着，整层就活着。
   function setPart(part, on) {
     if (part === 'plate') showPlate = !!on
     else if (part === 'build') showBuild = !!on
@@ -1968,7 +1982,7 @@ void main() {
         if (cur !== undefined) {
           voxels.delete(k)
           voxelOwner.delete(k)
-          addStock(cur, 1)
+          addStock(matOf(cur), 1)   // 打包值先解包
           for (const set of buildings.values()) set.delete(k)
           markDirtyAt(x, z)
           n++
@@ -2317,9 +2331,11 @@ void main() {
       }
 
       if (cmd === 'box' || cmd === 'hollow') {
-        // box x y z 宽 高 深 材质
+        // box x y z 宽 高 深 材质 [发光档 0..7]
+        // 第 8 个数组件可选。不写 = 0（不发光），老指令完全不受影响。
         if (p.length < 8 || !okNums(1, 7)) { errors.push(line + ' ← 需要 8 个数字'); continue }
-        tasks.push({ name: cmd, args: [num(1), num(2), num(3), num(4), num(5), num(6), num(7)] })
+        const glowArg = p.length >= 9 && okNums(8) ? Math.max(0, Math.min(7, num(8))) : 0
+        tasks.push({ name: cmd, args: [num(1), num(2), num(3), num(4), num(5), num(6), num(7), glowArg] })
         continue
       }
 
@@ -2356,9 +2372,11 @@ void main() {
     if (task.name === 'clear') return null
     const a = task.args
     const cells = []
-    const push = (x, y, z, m) => {
+    // 元组从 [x,y,z,mat] 扩成 [x,y,z,mat,glow]。
+    // glow 省略时是 undefined，pumpAI 那边会兜成 0。
+    const push = (x, y, z, m, g) => {
       if (!inBounds(x, y, z)) return
-      cells.push([x, y, z, m])
+      cells.push([x, y, z, m, g])
     }
     // cut：把一片区域里的方块删掉（门洞、窗洞用）。
     // 它不产出方块，产出的是「要删的格子」，由 pumpAI 分派给 removeVoxel。
@@ -2374,9 +2392,10 @@ void main() {
     }
     switch (task.name) {
       case 'box':
+        // a[7] = 发光档（解析时已经兜成 0~7）
         for (let x = 0; x < a[3]; x++)
           for (let y = 0; y < a[4]; y++)
-            for (let z = 0; z < a[5]; z++) push(a[0] + x, a[1] + y, a[2] + z, a[6])
+            for (let z = 0; z < a[5]; z++) push(a[0] + x, a[1] + y, a[2] + z, a[6], a[7])
         break
       case 'hollow':
         for (let x = 0; x < a[3]; x++)
@@ -2510,7 +2529,7 @@ void main() {
         if (c[3] === -1) {
           // cut：删掉这一格（门洞/窗洞）
           if (removeVoxel(c[0], c[1], c[2])) aiDone++
-        } else if (setVoxel(c[0], c[1], c[2], c[3], task.buildId)) {
+        } else if (setVoxel(c[0], c[1], c[2], c[3], task.buildId, c[4] || 0)) {
           aiDone++
         }
       }
@@ -3305,6 +3324,171 @@ void main() {
     }
   }
 
+  // 读一栋建筑的全部方块（打包值，含材质和发光档）。
+  // 返回 { id, count, size:[w,h,d], anchor:[x,y,z], cells:[[lx,ly,lz,packed],...] }
+  // 坐标是相对包围盒最小角的局部坐标。
+  // 没有这栋建筑时返回 null。
+  function readBuilding(buildId) {
+    const set = buildings.get(buildId)
+    if (!set || set.size === 0) return null
+    const bb = boundsOf(buildId)
+    if (!bb) return null
+    const cells = []
+    for (const k of set) {
+      const [x, y, z] = unkey(k)
+      const packed = voxels.get(k)
+      if (packed === undefined) continue
+      cells.push([x - bb.minX, y - bb.minY, z - bb.minZ, packed])
+    }
+    return {
+      id: buildId,
+      count: cells.length,
+      size: [bb.maxX - bb.minX + 1, bb.maxY - bb.minY + 1, bb.maxZ - bb.minZ + 1],
+      anchor: [bb.minX, bb.minY, bb.minZ],
+      cells,
+    }
+  }
+
+  // 等比缩放一栋建筑（XYZ 三个方向按同一比例）。
+  //
+  // 【为什么用众数而不是平均】
+  // 每一组 factor³ 个方块合成 1 个。取平均会混出调色板里没有的颜色，
+  // 再被匹配到错误的材质上；取众数则保留组里占多数的那个材质，
+  // 颜色不会漂移。
+  //
+  // 【为什么要先读再删再建】
+  // 边读边删会让后续读到空值。所以先把整栋读进内存，
+  // 删掉旧的，再按新尺寸重建。
+  //
+  // factor > 1 放大，factor < 1 缩小。缩放后保持在原来的锚点位置。
+  function resizeBuilding(buildId, factor) {
+    const src = readBuilding(buildId)
+    if (!src) return { ok: false, error: 'no such building' }
+    const f = Number(factor)
+    if (!Number.isFinite(f) || f <= 0) return { ok: false, error: 'bad factor' }
+    if (Math.abs(f - 1) < 1e-6) return { ok: true, unchanged: true, id: buildId, count: src.count }
+
+    const [sw, sh, sd] = src.size
+    const nw = Math.max(1, Math.round(sw * f))
+    const nh = Math.max(1, Math.round(sh * f))
+    const nd = Math.max(1, Math.round(sd * f))
+
+    // 体积上限，和 fillSolid 一个思路，防止缩放出个巨物
+    if (nw * nh * nd > 300000) return { ok: false, error: 'too_big', size: [nw, nh, nd] }
+
+    // 第一遍：把源方块按「目标格」分组，统计每组的材质众数
+    //   目标格 (tx,ty,tz) 对应源格范围
+    //   sx ∈ [tx/f, (tx+1)/f)
+    // 反向做更快：遍历源格，算它该落进哪个目标格。
+    const buckets = new Map()   // targetKey → Map(packed → count)
+    for (const [lx, ly, lz, packed] of src.cells) {
+      const tx = Math.min(nw - 1, Math.floor(lx * f))
+      const ty = Math.min(nh - 1, Math.floor(ly * f))
+      const tz = Math.min(nd - 1, Math.floor(lz * f))
+      const tk = (tx * nh + ty) * nd + tz
+      let m = buckets.get(tk)
+      if (!m) { m = new Map(); buckets.set(tk, m) }
+      m.set(packed, (m.get(packed) || 0) + 1)
+    }
+
+    // 第二遍：每组取众数，写进新网格
+    const out = []
+    for (const [tk, m] of buckets) {
+      let bestPacked = 0
+      let bestN = -1
+      for (const [p, n] of m) {
+        if (n > bestN) { bestN = n; bestPacked = p }
+      }
+      const tz = tk % nd
+      const t2 = (tk - tz) / nd
+      const ty = t2 % nh
+      const tx = (t2 - ty) / nh
+      out.push([tx, ty, tz, bestPacked])
+    }
+
+    // 删掉旧建筑（方块直接删，砖不回仓库——这是同一个物体的重建，不是拆解）
+    const ax = src.anchor[0], ay = src.anchor[1], az = src.anchor[2]
+    for (const k of Array.from(buildings.get(buildId) || [])) {
+      const [x, y, z] = unkey(k)
+      voxels.delete(k)
+      voxelOwner.delete(k)
+      markDirtyAt(x, z)
+    }
+    buildings.delete(buildId)
+    boundsCache.clear()
+
+    // 建新的：锚点保持在原来的最小角
+    const bid = buildId || 'resized'
+    let set = buildings.get(bid)
+    if (!set) { set = new Set(); buildings.set(bid, set) }
+    let n = 0
+    for (const [tx, ty, tz, packed] of out) {
+      const x = ax + tx, y = ay + ty, z = az + tz
+      if (!inBounds(x, y, z)) continue
+      const k = vkey(x, y, z)
+      if (voxels.has(k)) continue
+      voxels.set(k, packed)
+      voxelOwner.set(k, bid)
+      set.add(k)
+      markDirtyAt(x, z)
+      n++
+    }
+    invalidateBounds(bid)
+    anyDirty = true
+
+    return {
+      ok: true,
+      id: bid,
+      count: n,
+      from: [sw, sh, sd],
+      to: [nw, nh, nd],
+      factor: f,
+    }
+  }
+
+  // 镜像一栋建筑：绕自身包围盒中心翻转某个轴。
+  // axis = "x" | "z"。翻转后原地重建，锚点不变。
+  // 用途：建一半的对称建筑（船、拱门、教堂立面），镜像另一半。
+  function mirrorBuilding(buildId, axis) {
+    const src = readBuilding(buildId)
+    if (!src) return { ok: false, error: 'no such building' }
+    const ax = String(axis || '').toLowerCase()
+    if (ax !== 'x' && ax !== 'z') return { ok: false, error: 'axis must be x or z' }
+    const [sw, sh, sd] = src.size
+    const ax0 = src.anchor[0], ay0 = src.anchor[1], az0 = src.anchor[2]
+
+    // 先删旧的
+    for (const k of Array.from(buildings.get(buildId) || [])) {
+      const [x, y, z] = unkey(k)
+      voxels.delete(k)
+      voxelOwner.delete(k)
+      markDirtyAt(x, z)
+    }
+    buildings.delete(buildId)
+    boundsCache.clear()
+
+    // 再按翻转后的坐标建回来
+    let set = buildings.get(buildId)
+    if (!set) { set = new Set(); buildings.set(buildId, set) }
+    let n = 0
+    for (const [lx, ly, lz, packed] of src.cells) {
+      const nx = ax === 'x' ? (sw - 1 - lx) : lx
+      const nz = ax === 'z' ? (sd - 1 - lz) : lz
+      const x = ax0 + nx, y = ay0 + ly, z = az0 + nz
+      if (!inBounds(x, y, z)) continue
+      const k = vkey(x, y, z)
+      if (voxels.has(k)) continue
+      voxels.set(k, packed)
+      voxelOwner.set(k, buildId)
+      set.add(k)
+      markDirtyAt(x, z)
+      n++
+    }
+    invalidateBounds(buildId)
+    anyDirty = true
+    return { ok: true, id: buildId, count: n, axis: ax, size: src.size }
+  }
+
   function collectBuilding(buildId, name) {
     const set = buildings.get(buildId)
     if (!set || set.size === 0) return null
@@ -3323,11 +3507,48 @@ void main() {
       cells.push([x - minX, y - minY, z - minZ, voxels.get(k) | 0])
     }
 
+    // 【去重：内容一样就复用已有图纸的名字，不再存第二份】
+    //
+    // 要解决的问题：固化时 snapshotBuilding 存了一份（用户起的名字），
+    // 拆除时这里又存一份（名字是 整体-001）—— 仓库里同一样东西两份。
+    //
+    // 但【绝对不能因为撞哈希就连图纸都不存】。
+    // 早先的写法是撞了就整个跳过，结果方块被删光、仓库里却没东西档案，
+    // 用户看到的就是「保存固化之后图纸没进去」—— 比多一份严重得多。
+    //
+    // 现在的做法：撞了就不新增条目（避免两份），但方块照样回收，
+    // 并明确告诉调用方「复用了哪张已有图纸」。
+    const hash = cellHash(cells)
+    let existingMatch = null
+    for (const [existingName, existing] of blueprints) {
+      const h = existing.hash || (existing.cells ? cellHash(existing.cells) : null)
+      if (h === hash) { existingMatch = existingName; break }
+    }
+    if (existingMatch) {
+      for (const k of set) {
+        const [x, , z] = unkey(k)
+        const mat = voxels.get(k)
+        if (mat !== undefined) addStock(matOf(mat), 1)   // 打包值先解包
+        voxels.delete(k)
+        voxelOwner.delete(k)
+        markDirtyAt(x, z)
+      }
+      buildings.delete(buildId)
+      anyDirty = true
+      return {
+        name: existingMatch,
+        count: cells.length,
+        size: [maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1],
+        reused: true,
+      }
+    }
+
     const bp = {
       name: name || buildId,
       size: [maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1],
       anchor: [minX, minY, minZ],
       cells,
+      hash,
     }
     blueprints.set(bp.name, bp)
     saveBlueprintLib()
@@ -3338,7 +3559,7 @@ void main() {
     for (const k of set) {
       const [x, y, z] = unkey(k)
       const mat = voxels.get(k)
-      if (mat !== undefined) addStock(mat, 1)
+      if (mat !== undefined) addStock(matOf(mat), 1)   // 打包值先解包
       voxels.delete(k)
       voxelOwner.delete(k)
       markDirtyAt(x, z)
@@ -3350,22 +3571,36 @@ void main() {
   }
 
   // 把蓝图放进世界。不给坐标就放回它原来的锚点。
+  // 这块地放不放得下：越界 或 已被占 就返回 false。
+  // 抽出来是为了让 placeBlueprint 能"试一个位置"，而不只是"撞了就失败"。
+  function canPlace(cells, ax, ay, az) {
+    for (const c of cells) {
+      const x = ax + c[0], y = ay + c[1], z = az + c[2]
+      if (!inBounds(x, y, z)) return false
+      if (voxels.has(vkey(x, y, z))) return false
+    }
+    return true
+  }
+
   function placeBlueprint(name, atX, atY, atZ, buildId) {
     ensureBlueprintsLoaded()
     const bp = blueprints.get(name)
     if (!bp) return null
-    const ax = Number.isInteger(atX) ? atX : bp.anchor[0]
+    let ax = Number.isInteger(atX) ? atX : bp.anchor[0]
     const ay = Number.isInteger(atY) ? atY : bp.anchor[1]
-    const az = Number.isInteger(atZ) ? atZ : bp.anchor[2]
+    let az = Number.isInteger(atZ) ? atZ : bp.anchor[2]
     const bid = buildId || ('bp:' + name + ':' + Date.now())
 
-    // 【先整体校验，再写入】
-    // 不然一部分落进去、一部分越界，会留下半栋楼。
-    for (const c of bp.cells) {
-      const x = ax + c[0], y = ay + c[1], z = az + c[2]
-      if (!inBounds(x, y, z)) return null
-      if (voxels.has(vkey(x, y, z))) return null
+    // 【原位放不下就往后挪】
+    // 以前原位被占就直接 return null，等于"放不回"。
+    // 现在按图纸厚度一格一格往后挪，Z 到头就放弃。
+    // 不往 X 方向找 —— 保持逻辑简单，AI 最后会帮忙排布。
+    if (!Number.isInteger(atX) && !Number.isInteger(atZ)) {
+      const step = Math.max(1, bp.size[2] + 1)
+      let guard = 0
+      while (!canPlace(bp.cells, ax, ay, az) && guard++ < GRID_Z) az += step
     }
+    if (!canPlace(bp.cells, ax, ay, az)) return null
     if (voxels.size + bp.cells.length > MAX_VOXELS) return null
 
     let n = 0
@@ -3436,6 +3671,14 @@ void main() {
     stats: voxelStats,
     // 材质表（索引 + 名字 + CSS 色，物品栏要用）
     materials: () => MATERIALS.map((m) => ({ id: m.id, name: m.name, css: m.css })),
+    // 诊断：查一格的打包值。返回 { packed, mat, glow }，没方块返回 null。
+    // 用来分辨「发光没生效」是存储没存进去，还是渲染没画出来。
+    voxelAt: (x, y, z) => {
+      const k = vkey(x | 0, y | 0, z | 0)
+      if (!voxels.has(k)) return null
+      const packed = voxels.get(k)
+      return { packed, mat: packed & 31, glow: (packed >> 5) & 7 }
+    },
     // 拾取：屏幕像素 → 地面格子。没有 viewProj 时返回 null。
     pick: (sx, sy) => pickGroundGrid(sx, sy, lastVpInv, lastW, lastH),
     // 点一下就在那块地砖上放一块（高度取该处已有的最高块 +1，堆起来用）
@@ -3447,7 +3690,8 @@ void main() {
     //     不是「限制你能建多少」。
     //   · 如果以后要做资源平衡（补丁 13/14 那套梦力铸砖），
     //     在 setVoxel 前面插一句扣库存就行，接口已经留好（stockOf / addStock）。
-    placeAt: (sx, sy, mat, buildId) => {
+    // glow：可选发光档 0..7。界面点方块时不传（=0），图片打印会传。
+    placeAt: (sx, sy, mat, buildId, glow) => {
       const g = pickGroundGrid(sx, sy, lastVpInv, lastW, lastH)
       if (!g) return null
       // 【施工高度】
@@ -3466,7 +3710,7 @@ void main() {
         ny = top + 1
       }
       if (ny < 0 || ny >= GRID_Y) return null
-      if (!setVoxel(g.x, ny, g.z, mat | 0, buildId || 'user')) return null
+      if (!setVoxel(g.x, ny, g.z, mat | 0, buildId || 'user', glow)) return null
       return { x: g.x, y: ny, z: g.z }
     },
     // 施工高度：-1 = 自动（落在这一列顶上）；0..31 = 固定层
@@ -3487,6 +3731,10 @@ void main() {
     clearUndo,
     // 收纳 / 资产
     mergeBuildings,
+    // 读一栋建筑的方块 + 等比缩放它（三轴同比例，用众数保留材质）
+    readBuilding,
+    resizeBuilding,
+    mirrorBuilding,
     collectBuilding,
     placeBlueprint,
     listBlueprints,

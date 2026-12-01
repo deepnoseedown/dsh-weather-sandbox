@@ -1,0 +1,22 @@
+{"t":"2026-11-30T17:44:30.362Z","script":"bomber-solo.js","score":150,"ended":"timeout","enemyLeft":3,"stuck":false,"trace":["down","right+bomb","right","right","left+bomb","right","up","left"]}
+{"t":"2026-11-30T17:44:31.802Z","script":"bomber-solo.js","score":150,"ended":"timeout","enemyLeft":3,"stuck":false,"trace":["down","right+bomb","right","right","left+bomb","right","up","left"]}
+{"t":"2026-11-30T17:45:28.497Z","script":"bomber-atomic.js","score":550,"ended":"timeout","enemyLeft":0,"stuck":false,"trace":["right+bomb","right","up","up","down+bomb","down","left","left"]}
+{"t":"2026-11-30T17:45:28.547Z","script":"bomber-n6.js","score":0,"ended":"dead","enemyLeft":4,"stuck":false,"trace":["down+bomb","up","down"]}
+{"t":"2026-11-30T17:45:28.600Z","script":"bot-v5.js","score":0,"ended":"dead","enemyLeft":4,"stuck":false,"trace":["down+bomb","down","right","right","down+bomb","right","right","right+bomb"]}
+{"t":"2026-11-30T17:45:28.648Z","script":"base-03.js","score":0,"ended":"dead","enemyLeft":4,"stuck":false,"trace":["right+bomb","right","down","left","right+bomb","right","down"]}
+{"t":"2026-12-01T01:45:37.3313217+08:00","kind":"compare","finding":"bomber-atomic 550分清空敌人 > bomber-solo 150分，差距在 KILL/SEEK-ENEMY 主动猎杀原子；solo 的 ORDER 缺猎杀层"}
+{"t":"2026-11-30T17:46:35.004Z","script":"bomber-atomic.js","score":550,"ended":"timeout","enemyLeft":0,"stuck":false,"trace":["right+bomb","right","up","up","down+bomb","down","left","left"]}
+{"t":"2026-11-30T17:46:50.627Z","script":"bomber-atomic.js","score":550,"ended":"timeout","enemyLeft":0,"stuck":false,"trace":["down+bomb","down","left","left","right+bomb","right","up","up"]}
+{"t":"2026-11-30T17:47:05.262Z","script":"bomber-atomic.js","score":550,"ended":"timeout","enemyLeft":0,"stuck":false,"trace":["right+bomb","right","up","up","down+bomb","down","left","left"]}
+{"t":"2026-11-30T17:47:52.073Z","script":"bomber-atomic.js","score":550,"ended":"timeout","enemyLeft":0,"stuck":false,"trace":["right+bomb","right","up","up","down+bomb","down","left","left"]}
+{"t":"2026-11-30T17:48:30.662Z","script":"bomber-atomic.js","score":550,"ended":"timeout","enemyLeft":0,"stuck":false,"trace":["down+bomb","down","left","left","right+bomb","right","up","up"]}
+{"t":"2026-12-01T01:48:52.5096473+08:00","kind":"finding","finding":"bomber-atomic 能清敌(550分)但过不了关：门(15,4)常在9x9局部视野(半径4)之外，DOOR原子依赖的 stand/distTo 对视野外一律返回false；结论=靠9x9视野做『主动炸门』走不通，要么扩视野要么改通关判定，别再往DOOR原子方向堆"}
+{"t":"2026-11-30T17:49:01.082Z","script":"bomber-atomic.js","score":550,"ended":"timeout","enemyLeft":0,"stuck":false,"trace":["right+bomb","right","up","up","down+bomb","down","left","left"]}
+{"t":"2026-11-30T18:02:47.949Z","script":"bomber-v2.js","score":0,"ended":"dead","enemyLeft":4,"stuck":false,"trace":["right+bomb","right","down","left","right+bomb","left","up","left"]}
+{"t":"2026-11-30T18:02:49.534Z","script":"bomber-solo.js","score":150,"ended":"timeout","enemyLeft":3,"stuck":false,"trace":["down","right+bomb","right","right","left+bomb","right","up","left"]}
+{"t":"2026-11-30T18:02:51.639Z","script":"bomber-v2.js","score":0,"ended":"dead","enemyLeft":4,"stuck":false,"trace":["right+bomb","right","down","left","right+bomb","left","up","left"]}
+{"t":"2026-11-30T18:02:53.590Z","script":"bomber-solo.js","score":150,"ended":"timeout","enemyLeft":3,"stuck":false,"trace":["down","right+bomb","right","right","left+bomb","right","up","left"]}
+{"t":"2026-11-30T18:03:04.905Z","script":"bomber-v3.js","score":0,"ended":"timeout","enemyLeft":4,"stuck":true,"trace":["down","down","down","down","down","down","down","down"]}
+{"t":"2026-11-30T18:03:10.414Z","script":"bomber-v3.js","score":0,"ended":"timeout","enemyLeft":4,"stuck":true,"trace":["down","down","down","down","down","down","down","down"]}
+{"t":"2026-11-30T18:03:18.811Z","script":"probe02.js","score":0,"ended":"timeout","enemyLeft":4,"stuck":true,"trace":["down","down","down","down","down","down","down","down"]}
+{"t":"2026-12-01T02:05:29.9264775+08:00","kind":"finding","finding":"sim.mjs(headless)已推翻删除：它是手写假规则，和真实Phaser对不上，跑出的分数/卡死是假的(七步必卡、页面能173拍100分它却卡)；唯一可信验证=真跑 bomber_snail_play act=runBot。bomber_snail_run_headless_game 已deprecated"}
