@@ -1,4 +1,4 @@
-﻿window.__ModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: "dsh-weather-sandbox",
   factory: (require) => {
     var module = { exports: {} };
@@ -27,7 +27,7 @@
     // 版本号同时是引擎脚本的缓存键（ocean-engine.js?v=VERSION）。
     // 每次改 static/ocean-engine.js 都必须把这里加一，否则浏览器会拿旧引擎，
     // 表现为「改了代码但页面没变化」——闪电不闪、隐藏模式不生效都是这个原因。
-    const VERSION = "1.326.0";
+    const VERSION = "1.332.1";
     const ASSET_BASE = "/dsh-weather-sandbox/";
     const STORE_KEY = "dsh-weather-sandbox/v1";
 
@@ -4145,12 +4145,75 @@ body[data-ds-dark-theme] .oss-subpanel .oss-section-title { color: #e8b64a; }
         })
         eraseBtn = erase
 
+        // 流光：点开一个滑块，0 = 关闭，100 = 最强。默认 50。
+        // 放在「挖」右边，因为两者都跟"世界看起来什么样"有关。
+        const flowBtn = doc.createElement("button")
+        flowBtn.type = "button"
+        flowBtn.title = "流光强度（发光方块身上的光带）"
+        flowBtn.textContent = "光"
+        flowBtn.style.cssText = [
+          "width:30px", "height:30px", "padding:0", "border-radius:8px", "cursor:pointer",
+          "border:2px solid transparent", "font-size:12px", "font-weight:700",
+          "background:#00000022", "color:inherit",
+        ].join(";")
+
+        const flowPop = doc.createElement("div")
+        flowPop.style.cssText = [
+          "position:fixed", "display:none", "z-index:2147480100",
+          "padding:8px 10px", "border-radius:10px",
+          "background:rgba(20,24,32,.92)", "border:1px solid #ffffff44",
+          "box-shadow:0 8px 24px #00000066",
+          "font:12px/1.4 system-ui,-apple-system,sans-serif", "color:#e8b64a",
+        ].join(";")
+        const flowLabel = doc.createElement("div")
+        flowLabel.textContent = "流光"
+        flowLabel.style.cssText = "margin-bottom:4px;font-weight:700"
+        const flowInput = doc.createElement("input")
+        flowInput.type = "range"
+        flowInput.min = "0"
+        flowInput.max = "100"
+        flowInput.step = "1"
+        flowInput.value = "50"
+        flowInput.style.cssText = "width:120px;display:block"
+        const flowVal = doc.createElement("div")
+        flowVal.textContent = "50"
+        flowVal.style.cssText = "opacity:.6;text-align:right;font-size:11px"
+
+        const applyFlow = (v) => {
+          flowVal.textContent = String(v)
+          const vp = win.__voxelPass
+          if (vp && typeof vp.setFlow === "function") vp.setFlow(Number(v))
+        }
+        flowInput.addEventListener("input", () => applyFlow(flowInput.value))
+
+        flowBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation()
+          const show = flowPop.style.display !== "block"
+          if (show) {
+            const r = flowBtn.getBoundingClientRect()
+            flowPop.style.left = Math.round(r.left) + "px"
+            flowPop.style.top = Math.round(r.top - 78) + "px"
+            flowPop.style.display = "block"
+          } else {
+            flowPop.style.display = "none"
+          }
+        })
+        // 点别处关掉
+        doc.addEventListener("click", (ev) => {
+          if (flowPop.style.display !== "block") return
+          if (flowPop.contains(ev.target) || ev.target === flowBtn) return
+          flowPop.style.display = "none"
+        }, true)
+
+        flowPop.append(flowLabel, flowInput, flowVal)
+        doc.body.appendChild(flowPop)
+
         // 【这里不能再引用 level】
         // 原来末尾有个「施工高度指示」，永远显示「自动」，没有点击入口，
         // 是块死文字 —— 已经删掉。但删定义时漏了这里的引用，
         // level 成了 undefined，append 直接抛错，整条物品栏都渲染不出来。
         // 表现就是「下面的颜色框框怎么没了」。
-        wrap.append(...cells, expand, sep, erase)
+        wrap.append(...cells, expand, sep, erase, flowBtn)
         doc.body.appendChild(wrap)
         hotbar = wrap
         refreshHotbar()
@@ -5067,8 +5130,14 @@ doc.addEventListener("pointerdown", onBuildDown)
         [0xf2, 0x7a, 0x1a], [0x33, 0xb8, 0x57], [0xf7, 0x9e, 0x9e], [0xfa, 0xe6, 0x8c],
         [0x99, 0xc7, 0xfa], [0xa6, 0xe6, 0xad], [0x9e, 0x1a, 0x1f], [0xad, 0x85, 0x0a],
         [0x0d, 0x29, 0x6b], [0x0f, 0x52, 0x24], [0xd1, 0xae, 0x80], [0x73, 0x4d, 0x29],
-        [0xb8, 0xb8, 0xb8], [0x61, 0x61, 0x66], [0x1a, 0x1a, 0x1f], [0xd9, 0x8c, 0xcc],
+        [0x1f, 0x7a, 0x6b], [0x61, 0x61, 0x66], [0x1a, 0x1a, 0x1f], [0xd9, 0x8c, 0xcc],
         [0x26, 0xa6, 0xad], [0x73, 0x47, 0xa6], [0x85, 0x8c, 0x38], [0xe0, 0xb8, 0x9e],
+        // 24~31 中间调：填 24 色缺的色阶（黄绿之间、蓝青之间、橙红之间）
+        [0x2d, 0x9e, 0x8f], [0x1f, 0x6f, 0x8b], [0xc7, 0x3e, 0x2e], [0xc9, 0x4f, 0x7c],
+        [0x6b, 0xa3, 0x3c], [0x7a, 0x2e, 0x3a], [0x6b, 0x7a, 0x8f], [0xe8, 0xdc, 0xc0],
+        // 32~37 质感材质：和引擎 MATERIALS 同序
+        [0xdc, 0xe8, 0xf0], [0xcc, 0xdd, 0xff], [0xd4, 0xaf, 0x37], [0xc8, 0xcc, 0xd0],
+        [0xb8, 0x73, 0x33], [0x2a, 0x2a, 0x30],
       ]
 
 
@@ -5104,6 +5173,14 @@ doc.addEventListener("pointerdown", onBuildDown)
       //
       // 得分 0.30 以下不发光，0.85 以上满档，中间线性。
       // 门槛 0.30 是"照片打印整体亮不亮"的总闸，觉得整体太亮就往上提。
+      //
+      // 【浅色封顶 4 档】
+      // 红黄蓝绿这类纯色有一个通道很低（R=46、G=51…），加亮到 8 档也是
+      // 那个低通道压着，不会变白。但浅色系三个通道都很高（浅黄最低 140），
+      // 加一点就三个一起冲顶 —— 变成纯白，颜色就没了。
+      // 判据用「三通道最低值」：越低说明余量越大，越扛得住加亮。
+      //   最低值 > 150 → 封顶 4 档（浅黄 140、浅蓝 153、浅灰 184、暖白 192…）
+      //   其余照常，最高 7 档
       function imgGlow(r, g, b) {
         const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
         const mx = Math.max(r, g, b) / 255
@@ -5114,7 +5191,10 @@ doc.addEventListener("pointerdown", onBuildDown)
         const score = Math.max(lum, neon)
         if (score <= 0.30) return 0
         const t = Math.min(1, (score - 0.30) / (0.85 - 0.30))
-        return Math.round(t * 7)
+        const raw = Math.round(t * 7)
+        // 三通道最低值 > 150 就是浅色系，封顶 4 档
+        const floor = Math.min(r, g, b)
+        return floor > 150 ? Math.min(raw, 4) : raw
       }
 
       // ---- 面板 ----
@@ -5579,7 +5659,7 @@ doc.addEventListener("pointerdown", onBuildDown)
           "border-top:1px solid rgba(255,255,255,.08)",
         ].join(";")
 
-        const mk2 = (label, primary) => {
+        const mk2 = (label) => {
           const b = doc.createElement("button")
           b.type = "button"
           b.textContent = label
@@ -5587,10 +5667,8 @@ doc.addEventListener("pointerdown", onBuildDown)
             "height:34px", "padding:0 20px", "border-radius:10px", "cursor:pointer",
             "font:inherit", "font-weight:600", "font-size:12px", "letter-spacing:.2px",
             "transition:filter .15s,transform .1s",
-            // 全按钮统一黄色调（和主面板那组一致），只靠主次区分浓淡。
-                primary
-              ? "border:1px solid #b8860b;background:linear-gradient(180deg,#f0c14b,#d9a132);color:#2a1c00;box-shadow:0 0 0 1px #b8860b55, inset 0 1px 0 #ffe9a8"
-              : "border:1px solid rgba(201,146,42,.75);background:rgba(217,169,50,.16);color:#e8b64a",
+            // 全按钮统一黄色调（和主面板那组一致），只有这一种。
+            "border:1px solid rgba(201,146,42,.75);background:rgba(217,169,50,.16);color:#e8b64a",
           ].join(";")
           b.addEventListener("mouseenter", () => { b.style.filter = "brightness(1.25)" })
           b.addEventListener("mouseleave", () => { b.style.filter = "" })
@@ -5599,13 +5677,13 @@ doc.addEventListener("pointerdown", onBuildDown)
         // 打印按钮 + 层数框合成一个控件：点右边按钮按当前层数叠。
         // 层数 1 = 老行为（点一次一层）。
         // 建平面：把整张原图打成一面墙。照片、海报用这个。
-        const btnFlat = mk2("建平面", false)
+        const btnFlat = mk2("建平面")
 
         const printWrap = doc.createElement("div")
         printWrap.style.cssText = "display:inline-flex;align-items:stretch;gap:0"
 
         // 打印抠图层：只打抠出来的人物，按右边层数往上叠。
-        const btnPrintFg = mk2("打印抠图层", false)
+        const btnPrintFg = mk2("打印抠图层")
         btnPrintFg.style.borderTopRightRadius = "0"
         btnPrintFg.style.borderBottomRightRadius = "0"
 
@@ -5626,8 +5704,8 @@ doc.addEventListener("pointerdown", onBuildDown)
 
         printWrap.append(btnPrintFg, layerNum)
         // 拆除：把图片打印出来的建筑从世界里撤掉，不用退出建造模式再去点世界里的拆除。
-        const btnClearImg = mk2("拆除", false)
-        const btnClose = mk2("关闭", false)
+        const btnClearImg = mk2("拆除")
+        const btnClose = mk2("关闭")
         btns.append(btnClose, btnFlat, printWrap, btnClearImg)
         box.appendChild(btns)
 
@@ -6295,7 +6373,7 @@ doc.addEventListener("pointerdown", onBuildDown)
       // 走过三次弯路：
       //   1. 「两份手册，开工前都读一下」→ 新 AI 去文件系统翻 .md，找不到
       //   2. 「用 skill 工具加载」→ 那个会话的工具清单里根本没有 skill
-      //   3. 写死 E:\DeepSeek 工作区\... → 对别人的工作区就是错的
+      //   3. 写死一个绝对路径 → 对别人的工作区就是错的
       //
       // 现在：插件启动时把两份手册写进当前工作区（用 workingDirectory 服务拿路径），
       // 消息里只给【文件名】—— AI 的当前目录就是工作区根，相对路径永远对。
@@ -8342,14 +8420,24 @@ doc.addEventListener("pointerdown", onBuildDown)
           // saveAs：建完自动存图纸。去重/版本/命名/清理全在引擎侧做，
           // AI 只决定「存不存」这一件事。
           const saveAs = p.saveAs ? String(p.saveAs) : null
-          const r = vp.submitAI(text, p.buildId || "ai", saveAs)
-          if (!r || !r.ok) return { error: "parse failed", details: r ? r.errors : null }
+          const r = vp.submitAI(text, p.buildId || "ai", saveAs, undefined, p.预演 !== false)
+          if (!r) return { error: "build failed" }
+          // 【预演没通过：一块都没建，把原因原样带回去】
+          // 这是最省的一次失败——不用拆、不用重写、不用等生长。
+          if (r.ok === false && r.问题) {
+            return { ok: false, 拒绝: r.拒绝, 问题: r.问题, 提示: r.提示 }
+          }
+          if (!r.ok) return { error: "parse failed", details: r.errors }
           if (typeof startAiProgress === "function") startAiProgress()
+          // 只给有信息量的字段：空 errors、byType（指令是调用方写的，它知道）都不给。
+          // id/at/size 能让调用方建完直接拿到结果，省掉一次 voxel_query。
           return {
-            accepted: r.accepted,
+            id: r.id,
             total: r.total,
-            errors: r.errors || [],
-            willSaveAs: saveAs,
+            ...(r.at ? { at: r.at, size: r.size } : {}),
+            ...(r.cuts ? { cuts: r.cuts } : {}),
+            ...(r.warning ? { warning: r.warning } : {}),
+            ...(r.errors && r.errors.length ? { errors: r.errors } : {}),
           }
         }
 
@@ -8366,9 +8454,78 @@ doc.addEventListener("pointerdown", onBuildDown)
           return { mode: "building", ...(r || {}) }
         }
 
+        // ===== 只回结论的查询类（不搬坐标，成本与规模无关）=====
+        if (op === "analyze") {
+          if (typeof vp.analyzeBuilding !== "function") return { error: "analyze not available" }
+          const r = vp.analyzeBuilding(String(p.id || ""), { 项: p.项 || null })
+          if (!r) return { error: "no such building: " + String(p.id || "") }
+          return r
+        }
+
+        if (op === "delta") {
+          if (typeof vp.takeDelta !== "function") return { error: "delta not available" }
+          // 拉取式：看完就清空。没有变化时返回 {}（极简）
+          return vp.takeDelta() || {}
+        }
+
+        if (op === "sites") {
+          if (typeof vp.findSites !== "function") return { error: "findSites not available" }
+          return vp.findSites({
+            宽: p.宽 || p.w, 深: p.深 || p.d,
+            间距: p.间距, 数量: p.数量,
+          })
+        }
+
+        if (op === "solve") {
+          if (typeof vp.solvePlacement !== "function") return { error: "solvePlacement not available" }
+          const r = vp.solvePlacement({
+            名字: p.名字 || p.name, 宽: p.宽, 高: p.高, 深: p.深,
+            在X: p.在X, 在Z: p.在Z, 间距: p.间距, buildId: p.buildId,
+          })
+          if (r && r.ok && r.放下) refreshVoxelHud()
+          return r
+        }
+
+        if (op === "similar") {
+          if (typeof vp.similarTo !== "function") return { error: "similarTo not available" }
+          return vp.similarTo(p.目标 || p.target || { 宽: p.宽, 高: p.高, 深: p.深 }, { 数量: p.数量, 阈值: p.阈值 })
+        }
+
+        if (op === "block") {
+          if (typeof vp.buildBlock !== "function") return { error: "buildBlock not available" }
+          const r = vp.buildBlock(p || {})
+          if (typeof startAiProgress === "function") startAiProgress()
+          refreshVoxelHud()
+          return r
+        }
+
+        if (op === "district") {
+          if (typeof vp.buildDistrict !== "function") return { error: "buildDistrict not available" }
+          const r = vp.buildDistrict(p || {})
+          if (typeof startAiProgress === "function") startAiProgress()
+          refreshVoxelHud()
+          return r
+        }
+
+        if (op === "cost") {
+          if (typeof vp.costLedger !== "function") return { error: "costLedger not available" }
+          return vp.costLedger({ 数量: p.数量 })
+        }
+
+        if (op === "advise") {
+          if (typeof vp.advise !== "function") return { error: "advise not available" }
+          return vp.advise()
+        }
+
         if (op === "query") {
           const s = vp.stats ? vp.stats() : null
-          const w = vp.allWarehouses ? vp.allWarehouses() : null
+          // 砖库存和宏目录默认都不返回（各自占 ~700 / ~400 token），
+          // 但【必须把两个开关都转发下去】——
+          // 早先这里只传了 withBricks，漏了 withMacros，于是 voxel_query
+          // 的 macros 字段永远是空数组，工具参数形同虚设（实测踩过）。
+          const w = vp.allWarehouses
+            ? vp.allWarehouses({ withBricks: p.withBricks === true, withMacros: p.withMacros === true })
+            : null
           // 【必须带上建筑列表】
           // 没有它，AI 想转某栋楼时不知道 id 是什么 ——
           // 只能瞎猜，或者让用户去界面上看。那等于这个能力对 AI 不存在。
@@ -8392,7 +8549,16 @@ doc.addEventListener("pointerdown", onBuildDown)
         }
 
         if (op === "place") {
-          const r = vp.placeBlueprint(String(p.name || ""))
+          // 【四个参数都要传下去】早先只传了 name，坐标和缩放全丢，
+          // 于是 place 永远放回原处、也没法放大（实测：图纸放不出来）。
+          const r = vp.placeBlueprint(
+            String(p.name || ""),
+            Number.isInteger(p.在X) ? p.在X : undefined,
+            Number.isInteger(p.在Y) ? p.在Y : undefined,
+            Number.isInteger(p.在Z) ? p.在Z : undefined,
+            p.buildId || null,
+            Number.isFinite(p.缩放) ? p.缩放 : 1,
+          )
           refreshVoxelHud()
           return r ? { placed: r } : { error: "cannot place (occupied or out of bounds)" }
         }
@@ -8401,11 +8567,20 @@ doc.addEventListener("pointerdown", onBuildDown)
           // 新版 macro 支持参数覆盖：p.params 会盖掉宏的默认参数，
           // 同一个宏就能建到不同位置（补丁 7 的「共享宏原语」）。
           const r = vp.macros && vp.macros.run
-            ? vp.macros.run(String(p.name || ""), p.params || null)
+            ? vp.macros.run(String(p.name || ""), p.params || null, p.buildId || null)
             : null
           if (!r) return { error: "macro not found" }
+          if (r.ok === false) return { error: r.error, need: r.need, known: r.known }
           if (typeof startAiProgress === "function") startAiProgress()
-          return { ran: r.accepted, total: r.total, macro: r.macro || null }
+          // 不把参数和描述原样回传（AI 刚传过），只给结果。
+          return {
+            id: r.id,
+            total: r.total,
+            ...(r.at ? { at: r.at, size: r.size } : {}),
+            ...(r.cuts ? { cuts: r.cuts } : {}),
+                        ...(r.warning ? { warning: r.warning } : {}),
+            ...(r.errors && r.errors.length ? { errors: r.errors } : {}),
+          }
         }
 
         if (op === "resize") {
@@ -8424,7 +8599,8 @@ doc.addEventListener("pointerdown", onBuildDown)
           const id = String(p.id || "")
           if (!id) return { error: "id required" }
           if (typeof vp.mirrorBuilding !== "function") return { error: "mirror not available" }
-          const r = vp.mirrorBuilding(id, String(p.axis || "x"))
+          // side：镜面立在包围盒哪条边上。"+" 默认（往 +X/+Z 补），"-" 往另一边补。
+          const r = vp.mirrorBuilding(id, String(p.axis || "x"), p.side === "-" ? "-" : "+")
           refreshVoxelHud()
           return r || { error: "mirror failed" }
         }

@@ -4365,20 +4365,74 @@ function main() {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
+
+  let resWantState = 0      // 0 = 不动 / -1 = 想降 / 1 = 想升（连续计时用）
+  let resWantSince = 0      // 当前状态从什么时候开始
+  let resLastAdjustAt = 0   // 上次真正调整的时间（冷却用）
   function adaptResolution(now) {
     frames++
     if (now - winStart >= 500) {
       fps = frames / ((now - winStart) / 1000)
       frames = 0; winStart = now
     }
-    if (now - adaptAt >= 2000) {
-      adaptAt = now
-      if (fps < 30 && renderScale > 0.5) {
-        renderScale = Math.max(0.5, +(renderScale * 0.92).toFixed(3)); resize()
-      } else if (fps > 55 && renderScale < 1) {
-        renderScale = Math.min(1, +(renderScale * 1.05).toFixed(3)); resize()
-      }
+
+    // 【2026-12-02 重写自适应降级：少降、慢降、能回】
+    //
+    // 原来三个毛病，每一个都单独能让「整个窗口闪一下」：
+    //
+    //  ① 降太勤 —— 每 2 秒就判一次。本地 AI 一工作抢走 GPU，fps 瞬间掉到 30 以下，
+    //     第一个 2 秒就降。而那种负载往往几秒就过去，根本不该降。
+    //  ② 降太狠 —— 一次乘 0.92 一路降到 0.5。而每次降都走 resize()，
+    //     resize 里给 canvas.width/height 赋值会【立刻清空整个绘图表面】，
+    //     紧接着 allocRT() 重建全部帧缓冲 —— 那一帧是黑的，看着就是「闪」。
+    //  ③ 回不来 —— 要 fps > 55 才往回升。后台有点负载就到不了 55，
+    //     renderScale 就永久卡低位 —— 表现是「画质莫名变糊，怎么等都不恢复」。
+    //
+    // 新策略：
+    //   · 降：fps < 30 且【连续 5 秒】都低，才降一次，一次只降 5%
+    //   · 升：fps > 40 且【连续 5 秒】都好，才升一次，一次只升 5%
+    //   · 冷却：每次调整后 30 秒内不再动（给负载恢复的时间）
+    //   · 只有渲染尺寸真的变了才 resize()（变化小于 1px 直接跳过）
+    //
+    // 对普通用户：正常使用永远不触发；本地 AI 跑起来最多降一两档，
+    // 负载结束自己涨回来。闪的次数从「每 2 秒一次」降到「整个会话个位数」。
+    const RES_DOWN_FPS = 30      // 低于它：该降
+    const RES_UP_FPS = 40        // 高于它：该升（原来 55 太高，回不来）
+    const RES_HOLD_MS = 5000     // 连续多久满足条件才动（原来 2 秒，太急）
+    const RES_STEP = 0.95        // 一次动 5%（原来 8%，太狠）
+    const RES_COOLDOWN_MS = 30000 // 调整后歇 30 秒
+    const RES_MIN = 0.6          // 下限提到 0.6（原来 0.5，糊得认不出来）
+
+    if (now - adaptAt < 2000) return          // 每 2 秒才采样一次
+
+    const wantDown = fps < RES_DOWN_FPS && renderScale > RES_MIN
+    const wantUp = fps > RES_UP_FPS && renderScale < 1
+    const stateNow = wantDown ? -1 : (wantUp ? 1 : 0)
+    if (stateNow !== resWantState) {
+      resWantState = stateNow
+      resWantSince = now
     }
+    if (stateNow === 0) return                       // 不需要动
+    if (now - resWantSince < RES_HOLD_MS) return     // 还没持续够久
+    if (now - resLastAdjustAt < RES_COOLDOWN_MS) return // 冷却中
+
+    adaptAt = now
+    resLastAdjustAt = now
+    resWantSince = now                               // 再等一轮才允许继续动
+
+    const before = renderScale
+    if (wantDown) {
+      renderScale = Math.max(RES_MIN, +(renderScale * RES_STEP).toFixed(3))
+    } else {
+      renderScale = Math.min(1, +(renderScale * (1 / RES_STEP)).toFixed(3))
+    }
+
+    // 只有渲染尺寸真的变了才重建画布 —— 这是「闪」的直接来源，必须收窄
+    const dpr2 = Math.min(window.devicePixelRatio || 1, 2) * renderScale
+    const nw2 = Math.max(1, Math.round(window.innerWidth * dpr2))
+    const nh2 = Math.max(1, Math.round(window.innerHeight * dpr2))
+    if (nw2 !== W || nh2 !== H) resize()
+    else renderScale = before   // 尺寸没变（真到下限了）：数值也退回去，别留假状态
   }
 
   //  云循环引擎 —— 与海洋共用同一套天空着色，云量写进 uCloudMask。

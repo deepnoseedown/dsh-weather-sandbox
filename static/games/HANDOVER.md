@@ -796,7 +796,7 @@ window.__bomberDecide = function (st) {
 改完原版源码后：
 
 ```bash
-cd "E:\DeepSeek 工作区\游戏\Bomberman-JS-master"
+cd "<本地>\Bomberman-JS-master"
 export TEMP=".tmp"; export TMP=".tmp"      # 沙箱里 Esbuild 需要
 export BOMBER_HEADLESS=1                    # 当前构建用 HEADLESS 也能跑
 npx tsc --noEmit                            # 必须 0 错误
@@ -861,7 +861,7 @@ static/games/
 > 现状的错误：`HANDOVER.md`、`sim.mjs`、`headless-test.mjs` 明明是给人的，却放在给浏览器的目录里。
 > **待整理**：把它们移到 `games/`（static 之外）。`scripts/` 不能挪，因为 `client/index.js` 里路径写死了。
 
-**原版源码**：`E:\DeepSeek 工作区\游戏\Bomberman-JS-master\`
+**原版源码**：`<本地>\Bomberman-JS-master\`
 
 **我改过的原版文件**：
 

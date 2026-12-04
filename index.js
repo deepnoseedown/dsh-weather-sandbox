@@ -73,7 +73,7 @@ const SKILLS = [
     file: 'voxel/AXIOMS.md',
     manualName: '建筑公理.md',
     manualTitle: '建筑公理',
-    description: '建筑公理——用 7 条规则推导任意建筑，而不是记住具体建筑。当用户要建房子、塔、桥、城、宫殿、穹顶、街区，或你想不出某栋楼该怎么拆成方块时读这一份。读完你能把"一座哥特教堂"这种需求自己拆成可施工的步骤。',
+    description: '建筑公理——用 16 条规则推导任意建筑，而不是记住具体建筑。当用户要建房子、塔、桥、城、宫殿、穹顶、街区，或你想不出某栋楼该怎么拆成方块时读这一份。读完你能把"一座哥特教堂"这种需求自己拆成可施工的步骤。',
   },
   {
     // 游戏模块的总入口。
@@ -794,7 +794,27 @@ export function apply(ctx) {
   const exportManuals = (ctxArg) => {
     try {
       const wd = ctxArg && ctxArg.workingDirectory
-      const dir = wd && typeof wd.defaultDirectory === 'string' ? wd.defaultDirectory : null
+      // 【defaultDirectory 是兜底目录，不是当前工作区】
+      // 用户从没选过工作区时，DSH 的 defaultDirectory 就是 profile 目录
+      // （C:\Users\<用户>\.dsh\profiles\desktop）。以前直接拿它当工作区写手册，
+      // 结果每份手册都往 profile 根目录里散落一份，而且插件重启还会再生成 ——
+      // 实测那两个文件一直停在上一个版本，比工作区里的旧一大截，纯属垃圾。
+      //
+      // 现在只在「确实是用户工作区」时写入：
+      //   · currentDirectory 优先（会话真正站着的地方）
+      //   · defaultDirectory 只有在不等于 profile 目录时才用
+      // 拿不准就什么都不写 —— 技能那一层还在，AI 照样读得到手册。
+      const profileDir = process.env.DSH_PROFILE_DIR
+        || resolve(homedir(), '.dsh', 'profiles', 'desktop')
+      const norm = (p) => String(p || '').replace(/[\\/]+$/, '').toLowerCase()
+      const candidates = [wd && wd.currentDirectory, wd && wd.defaultDirectory]
+      let dir = null
+      for (const c of candidates) {
+        if (typeof c !== 'string' || !c.trim()) continue
+        if (norm(c) === norm(profileDir)) continue      // 兜底目录不是工作区，跳过
+        dir = c
+        break
+      }
       if (!dir) return
       for (const r of exportManualToWorkspace(dir)) {
         if (r.installed) console.log('[dsh-weather-sandbox] 手册已放入工作区: ' + r.path)
@@ -856,16 +876,42 @@ const ACK_POLL_MS = 120
 function waitAck(cmdId, signal) {
   return new Promise((resolve) => {
     const started = Date.now()
+    // 【配对律：有建必有拆】
+    // 轮询链是 setTimeout 一串接一串，每条链都是一个「建」。
+    // 原版只有建、没有拆 —— 三条退出路径（成功 / 超时 / abort）都不清定时器，
+    // 所以每条命令结束后，还会有一根已经排好的 setTimeout 继续空转一轮。
+    // 用户撤回一次请求又重发，就是两条链并行。
+    // 现在所有退出路径统一走 settle()，settle 里清定时器，只此一处。
+    let timer = 0
+    let settled = false
+
+    function settle(v) {
+      if (settled) return
+      settled = true
+      if (timer) { clearTimeout(timer); timer = 0 }
+      if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onAbort)
+      }
+      resolve(v)
+    }
+
+    function onAbort() { settle(null) }
+
     const tick = () => {
-      if (signal && signal.aborted) { resolve(null); return }
+      if (signal && signal.aborted) { settle(null); return }
       const idx = ackList.findIndex((a) => a.id === cmdId)
       if (idx >= 0) {
         const [item] = ackList.splice(idx, 1)
-        resolve(item)
+        settle(item)
         return
       }
-      if (Date.now() - started > ACK_WAIT_MS) { resolve(null); return }
-      setTimeout(tick, ACK_POLL_MS)
+      if (Date.now() - started > ACK_WAIT_MS) { settle(null); return }
+      timer = setTimeout(tick, ACK_POLL_MS)
+    }
+
+    // abort 立刻结束，不必等下一跳
+    if (signal && typeof signal.addEventListener === 'function') {
+      signal.addEventListener('abort', onAbort)
     }
     tick()
   })
@@ -902,9 +948,22 @@ function registerAgentTools(ctx) {
       'Build in the AI-native voxel world. Write macro commands instead of per-block coordinates; '
       + 'the backend expands them into thousands of blocks and grows them in frame order. '
       + 'Commands: box X Y Z w h d mat | hollow X Y Z w h d mat | line x1 y1 z1 x2 y2 z2 mat [thick] | '
-      + 'stairs X Y Z steps width mat [rise] | sphere cx cy cz r mat | clear. '
-      + 'Separate commands with ";" or newlines. Material: 0-5 red/yellow/blue/white/orange/green; 6-9 light; 10-13 dark; 14-23 tan/brown/grey/black/pink/teal/purple/olive/skin. '
-      + 'World is 96x96x32 integer cells, origin at a corner, centre is (48,48), Y is up from 0 to 31.',
+      + 'stairs X Y Z steps width mat [rise] | sphere cx cy cz r mat | cut X Y Z w h d | clear. '
+      + 'Separate commands with ";" or newlines. '
+      + 'box and hollow take an optional 8th arg = glow 0..7 (0 = matte, 7 = near-self-lit). '
+      // 材质清单必须写全：以前只列到 23，AI 完全不知道有玻璃和金属，
+      // 结果所有建筑都停在「32 色哑光块」的水准上。
+      + 'Material ids (39 total): '
+      + '0-5 red/yellow/blue/white/orange/green; 6-9 light variants; 10-13 dark variants; '
+      + '14-23 tan/brown/teal-dark/grey/black/pink/cyan/purple/olive/skin; '
+      + '24-31 mid tones (teal/peacock-blue/vermilion/rose/grass/wine/blue-grey/warm-white); '
+      + '32 glass (see-through); 33 white porcelain; '
+      + '34 gold / 35 silver / 36 copper (real metal, reflective); '
+      + '37 polished stone (glossy dark); 38 frosted glass (semi-transparent). '
+      + 'Use 32/38 for windows and skylights, 34-36 for roofs, bells, railings and ornaments — '
+      + 'they read very differently from the matte colours. '
+      // 世界尺寸：SIZE 420m / CELL 0.5m = 840 格。旧文档写 96x32 是早期版本，早过期了。
+      + 'World is 840 x 128 x 840 integer cells (X / Y up / Z), origin at a corner, centre is (420, 420).',
     parameters: {
       type: 'object',
       properties: {
@@ -918,6 +977,16 @@ function registerAgentTools(ctx) {
             + 'Omit it for throwaway builds. Duplicate content is skipped automatically, '
             + 'a same-name-but-different building becomes "name v2" / "name v3", and only the newest 3 versions '
             + 'of each name are kept — you do not need to manage any of that.',
+        },
+        预演: {
+          type: 'boolean',
+          description:
+            'Dry-run before building (default TRUE). The geometry is computed and checked BEFORE any block is '
+            + 'placed: grounding (nothing floating), connectivity (no orphaned islands — overhangs and hollow '
+            + 'shells are fine), and access (a sealed room with no door is rejected). '
+            + 'If any check fails the call returns ok:false + 问题[] and NOTHING is built — '
+            + 'no blocks to demolish, no growth to wait for, no retyping. '
+            + 'Pass false only when you deliberately want a structure that fails these checks.',
         },
       },
       required: ['commands'],
@@ -935,6 +1004,7 @@ function registerAgentTools(ctx) {
         commands: String(a.commands || ''),
         buildId: a.buildId || 'agent',
         saveAs: a.saveAs || null,
+        预演: a.预演 !== false,
       }, exec && exec.signal)
     },
   })
@@ -968,9 +1038,28 @@ function registerAgentTools(ctx) {
   const disposeQuery = ctx.tools.register({
     name: 'voxel_query',
     description:
-      'Read the voxel world state: block count, visible instances, the three warehouses '
-      + '(bricks / blueprints / macros) and the AI build queue progress.',
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
+      'Read the voxel world state: block count, the buildings list (id + block count + rotation), '
+      + 'the blueprint warehouse and the AI build queue progress. '
+      + 'The brick stock and the macro catalog are NOT included by default — bricks never limit '
+      + 'building, and the macro catalog has its own tool (voxel_catalog). Use voxel_catalog to '
+      + 'browse macros; pass withBricks:true only if you actually need the per-material tally of '
+      + 'what was demolished.',
+    parameters: {
+      type: 'object',
+      properties: {
+        withBricks: {
+          type: 'boolean',
+          description: 'Include the per-material brick stock (32 entries, mostly zeros). '
+            + 'Off by default to keep this call cheap.',
+        },
+        withMacros: {
+          type: 'boolean',
+          description: 'Include the macro catalog. Off by default — voxel_catalog is the right '
+            + 'tool for that, and having it in both places doubles the cost.',
+        },
+      },
+      additionalProperties: false,
+    },
     output: {
       schema: { type: 'object' },
       render(args, value) {
@@ -978,16 +1067,31 @@ function registerAgentTools(ctx) {
       },
     },
     async execute(args, exec) {
-      return runOne('query', {}, exec && exec.signal)
+      const a = args || {}
+      return runOne('query', {
+        withBricks: a.withBricks === true,
+        withMacros: a.withMacros === true,
+      }, exec && exec.signal)
     },
   })
 
   const disposePlace = ctx.tools.register({
     name: 'voxel_place',
-    description: 'Place a stored blueprint back into the world at its original anchor.',
+    description:
+      'Place a stored blueprint back into the world. With no coordinates it goes to its original anchor. '
+      + 'Pass 缩放 (integer 1..8) to place it BIGGER: every block becomes an n×n×n cube, so 缩放:2 gives a '
+      + 'building twice as tall and twice as wide (exact, not lossy — shrinking is lossy, growing is not). '
+      + 'One blueprint can therefore produce a row of differently-sized buildings.',
     parameters: {
       type: 'object',
-      properties: { name: { type: 'string', description: 'Blueprint name from voxel_query' } },
+      properties: {
+        name: { type: 'string', description: 'Blueprint name from voxel_query' },
+        在X: { type: 'number', description: 'Optional X origin (defaults to the original anchor)' },
+        在Y: { type: 'number', description: 'Optional Y origin' },
+        在Z: { type: 'number', description: 'Optional Z origin' },
+        缩放: { type: 'number', description: 'Integer scale 1..8 applied to every block (1 = original size)' },
+        buildId: { type: 'string' },
+      },
       required: ['name'],
       additionalProperties: false,
     },
@@ -999,7 +1103,14 @@ function registerAgentTools(ctx) {
     },
     async execute(args, exec) {
       const a = args || {}
-      return runOne('place', { name: String(a.name || '') }, exec && exec.signal)
+      return runOne('place', {
+        name: String(a.name || ''),
+        在X: Number.isInteger(a.在X) ? a.在X : undefined,
+        在Y: Number.isInteger(a.在Y) ? a.在Y : undefined,
+        在Z: Number.isInteger(a.在Z) ? a.在Z : undefined,
+        缩放: Number.isFinite(a.缩放) ? a.缩放 : 1,
+        buildId: a.buildId || null,
+      }, exec && exec.signal)
     },
   })
 
@@ -1217,9 +1328,13 @@ function registerAgentTools(ctx) {
       'Render an image into the voxel world as a wall of colourful blocks. '
       + 'Give a local PNG path (absolute, or relative to the working directory) and a '
       + 'position, and the image is sampled into a grid of cells, each cell becoming '
-      + 'one block coloured by the nearest entry of the cube palette '
-      + '(24 colours: 0-5 red/yellow/blue/white/orange/green, 6-9 light variants, '
+      + 'one block coloured by the nearest entry of the photo palette '
+      + '(the first 24 of the 39 materials: 0-5 red/yellow/blue/white/orange/green, 6-9 light variants, '
       + '10-13 dark variants, 14-23 tan/brown/grey/black/pink/teal/purple/olive/skin). '
+      // 24-38（中间调 + 玻璃 + 金属）不参与图片匹配：它们是「质感」，不是「颜色」，
+      // 按 RGB 距离去凑会把整张图拉偏。想要玻璃/金属请用 voxel_build 手工指定材质号。
+      + 'Note: ids 24-38 (mid tones, glass, gold/silver/copper) are NOT used for image matching — '
+      + 'they are surface qualities rather than colours. Pick those by hand with voxel_build. '
       + 'Supports PNG (8-bit) and JPEG (baseline and progressive). '
       + 'Runs of the same colour in a row are merged into one box, so a 24x32 image '
       + 'is a few hundred commands rather than a few thousand.',
@@ -1421,7 +1536,7 @@ function registerAgentTools(ctx) {
     },
   })
 
-  // 24 色，和引擎 MATERIALS 一致（顺序不能变）
+  // 32 色，和引擎 MATERIALS 一致（顺序不能变）
   const CUBE_PALETTE = [
     [0xe6, 0x2e, 0x33], //  0 红
     [0xf2, 0xc7, 0x1a], //  1 黄
@@ -1439,7 +1554,7 @@ function registerAgentTools(ctx) {
     [0x0f, 0x52, 0x24], // 13 深绿
     [0xd1, 0xae, 0x80], // 14 浅棕
     [0x73, 0x4d, 0x29], // 15 棕
-    [0xb8, 0xb8, 0xb8], // 16 浅灰
+    [0x1f, 0x7a, 0x6b], // 16 深绿松石
     [0x61, 0x61, 0x66], // 17 深灰
     [0x1a, 0x1a, 0x1f], // 18 黑
     [0xd9, 0x8c, 0xcc], // 19 粉
@@ -1447,6 +1562,29 @@ function registerAgentTools(ctx) {
     [0x73, 0x47, 0xa6], // 21 紫
     [0x85, 0x8c, 0x38], // 22 橄榄
     [0xe0, 0xb8, 0x9e], // 23 肤色
+    [0x2d, 0x9e, 0x8f], // 24 蓝绿
+    [0x1f, 0x6f, 0x8b], // 25 孔雀蓝
+    [0xc7, 0x3e, 0x2e], // 26 朱红
+    [0xc9, 0x4f, 0x7c], // 27 玫红
+    [0x6b, 0xa3, 0x3c], // 28 草绿
+    [0x7a, 0x2e, 0x3a], // 29 酒红
+    [0x6b, 0x7a, 0x8f], // 30 蓝灰
+    [0xe8, 0xdc, 0xc0], // 31 暖白
+    // 32~38 质感材质。颜色只是「不反光时的底色」，观感靠引擎的
+    // uMatRough / uMatMetal 高光。顺序必须和引擎 MATERIALS 一致。
+    //
+    // 【这张表曾经错位过】
+    // 老版本把 32 写成磨砂玻璃、又没有 38，而引擎里 32 是玻璃、38 才是磨砂玻璃。
+    // 结果：图片里匹配到 32 的区域，用的是磨砂玻璃的 RGB 去画，
+    // 引擎却按玻璃渲染 —— 颜色和观感两头都不对，38 永远匹配不到。
+    // 改这里必须对着 static/voxel-terrain.js 的 MATERIALS 逐行核。
+    [0xa8, 0xd4, 0xe0], // 32 玻璃（半透明 alpha 0.42）
+    [0xcc, 0xdd, 0xff], // 33 白瓷（冷瓷白，避免和 3 号白撞色）
+    [0xd4, 0xaf, 0x37], // 34 金
+    [0xc8, 0xcc, 0xd0], // 35 银
+    [0xb8, 0x73, 0x33], // 36 铜
+    [0x2a, 0x2a, 0x30], // 37 抛光石
+    [0xcf, 0xe0, 0xe8], // 38 磨砂玻璃（半透明 alpha 0.62）
   ]
 
   /**
@@ -1663,20 +1801,34 @@ function registerAgentTools(ctx) {
     },
   })
 
-  // 读一栋建筑的方块清单。给 AI 做「照着这栋楼重新生成」或「算它多大」用。
-  // 镜像一栋建筑。
+  // 镜像一栋建筑：以自身包围盒的边为镜面，把已建的一半翻到对面去。
+  //
+  // 【和旧行为的区别，别照旧的理解用】
+  // 旧版绕「包围盒中心」翻 —— 对一整块实心楼，结果就是原样；对半栋楼，
+  // 也只是把它翻进自己的范围里，补不出另一半。现在的语义是「建一半，补全」：
+  // 镜子立在包围盒的 +X/+Z 边外侧，原形保留，对面补出一份。
+  // 所以翻之前请先确认：这栋楼只是【半边】，翻完就会变成完整的一栋。
   const disposeMirror = ctx.tools.register({
     name: 'voxel_mirror',
     description:
-      'Mirror ONE building around the centre of its own bounding box, on the X or Z axis. '
-      + 'Rebuilt in place, same anchor. Use it to finish a symmetric structure from one half. '
-      + 'Common targets: boats, arches, cathedral facades, paired towers. '
-      + 'Get ids from voxel_query buildings[].',
+      'Mirror ONE building across the edge of its own bounding box, on the X or Z axis: '
+      + 'the existing shape stays and a mirrored copy is added on the far side of that edge. '
+      + 'Use it to finish a symmetric structure from ONE half — build the left half, mirror on x, '
+      + 'and the right half appears. The result is about twice as wide, so keep the original '
+      + 'to a half. Common targets: boats, arches, cathedral facades, paired towers. '
+      + 'Anchors/rotation bookkeeping is preserved. Get ids from voxel_query buildings[]. '
+      + 'Returns from/to sizes and how many blocks were added.',
     parameters: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Building id from voxel_query buildings[]' },
-        axis: { type: 'string', enum: ['x', 'z'], description: 'Which axis to flip across' },
+        axis: { type: 'string', enum: ['x', 'z'], description: 'Axis the mirror plane is perpendicular to' },
+        side: {
+          type: 'string',
+          enum: ['+', '-'],
+          description: 'Which edge the mirror stands on: "+" (default) = the +X/+Z edge '
+            + '(copy appears to the right/behind), "-" = the -X/-Z edge.',
+        },
       },
       required: ['id', 'axis'],
       additionalProperties: false,
@@ -1693,7 +1845,8 @@ function registerAgentTools(ctx) {
       if (!id) return { ok: false, error: 'id required' }
       const axis = String(a.axis || 'x').toLowerCase()
       if (axis !== 'x' && axis !== 'z') return { ok: false, error: 'axis must be x or z' }
-      return runOne('mirror', { id, axis }, exec && exec.signal)
+      const side = a.side === '-' ? '-' : '+'
+      return runOne('mirror', { id, axis, side }, exec && exec.signal)
     },
   })
 
@@ -1701,8 +1854,11 @@ function registerAgentTools(ctx) {
     name: 'voxel_read_building',
     description:
       'Read one building as a list of cells in local coordinates. Returns size [w,h,d], the '
-      + 'anchor corner, and cells [[x,y,z,packed],...] where packed = material | (glow << 5); '
-      + 'material = packed & 31, glow = packed >> 5 (0-7). Use this when you need to know the '
+      + 'anchor corner, and cells [[x,y,z,packed],...] where packed = material | (glow << 6); '
+      // 位宽说明必须和引擎一致：setVoxel 里是 stored = colorIdx | (g << 6)，
+      // matOf() 是 & 63。旧文档写的 << 5 / & 31 是 24 色时代的残留，
+      // AI 照着解会把材质号和发光档全算错。
+      + 'material = packed & 63 (0-38), glow = packed >> 6 (0-7). Use this when you need to know the '
       + "building's exact shape or to regenerate it at another size.",
     parameters: {
       type: 'object',
@@ -2259,10 +2415,147 @@ function registerAgentTools(ctx) {
     },
   })
 
+  // ============================================================
+  //  只回结论的查询类工具（2026-12-04）
+  // ============================================================
+  // 引擎早就算得出来，但一直没注册成工具 —— AI 根本调不到，
+  // 只能退回 voxel_read_building 去搬全部坐标（2897 块 = 10,072 token）。
+  // 这几个加起来不到 200 行，把「检查比建造还贵」这件事直接消掉了。
+  const 简单工具 = (name, description, properties, op, 映射) => ctx.tools.register({
+    name,
+    description,
+    parameters: { type: 'object', properties, additionalProperties: false },
+    output: {
+      schema: { type: 'object' },
+      render(args, value) { return [{ type: 'text', text: JSON.stringify(value) }] },
+    },
+    async execute(args, exec) {
+      const a = args || {}
+      const payload = typeof 映射 === 'function' ? 映射(a) : { ...a }
+      return runOne(op, payload, exec && exec.signal)
+    },
+  })
+
+  const disposeAnalyze = 简单工具('voxel_analyze',
+    'Check a building WITHOUT moving its geometry out of the engine. Returns only conclusions, '
+    + 'so the cost does NOT grow with building size (2897 blocks costs about the same as 300). '
+    + 'Default items: 接地/悬空/色数/高宽比. Pass 项 to pick: '
+    + '["接地","悬空","色数","高宽比","对称","可进入","层净高","轮廓","露出面"]. '
+    + '"轮廓" gives per-layer width/depth — the cheap substitute for looking at a picture. '
+    + 'Use this instead of voxel_read_building when you only want to know if it came out right.',
+    {
+      id: { type: 'string', description: 'Building id from voxel_query or voxel_build' },
+      项: { type: 'array', items: { type: 'string' }, description: 'Optional list of checks; omit for the default four' },
+    },
+    'analyze',
+    (a) => ({ id: a.id, 项: a.项 || null }))
+
+  const disposeDelta = 简单工具('voxel_delta',
+    'What changed since the last call: {"栋名":{"add":N,"warn":[...]}}. Pull-based (cleared after reading). '
+    + 'Returns {} when nothing changed. Cost is constant regardless of how many buildings exist — '
+    + 'use this instead of voxel_query to confirm a build. "warn" carries the automatic self-check.',
+    {},
+    'delta')
+
+  const disposeSites = 简单工具('voxel_sites',
+    'Find empty ground for a new building. Returns a few coordinates, not the building list, '
+    + 'so the cost does not grow with the number of buildings. Respects spacing around existing ones.',
+    {
+      宽: { type: 'number', description: 'Required width in cells' },
+      深: { type: 'number', description: 'Required depth (defaults to 宽)' },
+      间距: { type: 'number', description: 'Gap to keep from neighbours (default 8)' },
+      数量: { type: 'number', description: 'How many sites to return (default 3, max 20)' },
+    },
+    'sites')
+
+  const disposeSolve = 简单工具('voxel_solve',
+    'Place a blueprint (or a sized building) at the best free spot and build it. '
+    + 'Tries the requested corner first, then searches outward. No guessing coordinates, no retry on collision.',
+    {
+      名字: { type: 'string', description: 'Blueprint name (from voxel_query blueprints). Omit to place a sized box.' },
+      宽: { type: 'number' }, 高: { type: 'number' }, 深: { type: 'number' },
+      在X: { type: 'number', description: 'Preferred X corner' },
+      在Z: { type: 'number', description: 'Preferred Z corner' },
+      间距: { type: 'number', description: 'Gap to keep (default 4)' },
+      buildId: { type: 'string' },
+    },
+    'solve')
+
+  const disposeSimilar = 简单工具('voxel_similar',
+    'Before building something, ask whether the warehouse already has nearly the same thing. '
+    + 'Compares overall proportions only (not materials), returns names + scores. '
+    + 'Cheaper than writing a few hundred tokens of commands you then throw away.',
+    {
+      宽: { type: 'number' }, 高: { type: 'number' }, 深: { type: 'number' },
+      目标: { type: 'object', description: 'Alternative to 宽/高/深: an object {宽,高,深}' },
+      阈值: { type: 'number', description: 'Minimum similarity 0..1 (default 0.75)' },
+      数量: { type: 'number', description: 'How many matches (default 3)' },
+    },
+    'similar')
+
+  const disposeBlock = 简单工具('voxel_block',
+    'Lay out a whole neighbourhood in ONE call instead of placing houses one by one: '
+    + 'walls + overhanging roof + a 4-high door per plot, heights varied by a coordinate hash '
+    + '(deterministic — the same params always give the same block). Skips plots that are already occupied.',
+    {
+      起X: { type: 'number', description: 'Start X cell' },
+      起Z: { type: 'number', description: 'Start Z cell' },
+      地块宽: { type: 'number', description: 'Plot width (default 14)' },
+      地块深: { type: 'number', description: 'Plot depth (defaults to 地块宽)' },
+      间距: { type: 'number', description: 'Gap between plots (default 4)' },
+      列: { type: 'number', description: 'Columns (default 4)' },
+      行: { type: 'number', description: 'Rows (default 4)' },
+      最矮: { type: 'number', description: 'Min height (default 5)' },
+      最高: { type: 'number', description: 'Max height (default 最矮+4)' },
+      墙材质: { type: 'number' }, 屋顶材质: { type: 'number' },
+      buildId: { type: 'string' },
+    },
+    'block')
+
+  // ============================================================
+  //  街区语汇（voxel_district）
+  // ============================================================
+  // 和 voxel_block 的区别：block 是"出几栋房"的固定配方，
+  // district 用的是真实规划概念——街宽、退线、废墟——一次调用一座街区。
+  const disposeDistrict = 简单工具('voxel_district',
+    'Lay out a whole URBAN DISTRICT in one call using planning terms instead of coordinates. '
+    + 'Each plot is a lot; buildings sit INSET from the lot edge (退线), and the gaps between plots '
+    + 'become streets (街宽). Heights vary by a coordinate hash (deterministic). '
+    + 'Pass 废墟:N to turn N plots into ruins (3 walls, a third of the height, dark material, no roof) — '
+    + 'which plots get ruined is also hash-deterministic, so the same params always give the same district.',
+    {
+      起X: { type: 'number', description: 'Start X cell' },
+      起Z: { type: 'number', description: 'Start Z cell' },
+      街宽: { type: 'number', description: 'Street width between plots (default 8)' },
+      退线: { type: 'number', description: 'Setback: how far the building sits from the plot edge (default 2)' },
+      地块宽: { type: 'number', description: 'Plot width (default 14)' },
+      地块深: { type: 'number', description: 'Plot depth (defaults to 地块宽)' },
+      列: { type: 'number', description: 'Plot columns (default 3)' },
+      行: { type: 'number', description: 'Plot rows (default 3)' },
+      最矮: { type: 'number', description: 'Min building height (default 5)' },
+      最高: { type: 'number', description: 'Max building height (default 最矮+4)' },
+      废墟: { type: 'number', description: 'How many plots become ruins (default 0)' },
+      墙材质: { type: 'number' }, 屋顶材质: { type: 'number' }, 废墟材质: { type: 'number' },
+      buildId: { type: 'string' },
+    },
+    'district')
+
+  const disposeCost = 简单工具('voxel_cost',
+    'Which approach is actually cheapest, ranked by blocks per token. '
+    + 'Compares hand-written commands vs macros vs block generation — measured, not guessed.',
+    { 数量: { type: 'number', description: 'How many rows (default 6)' } },
+    'cost')
+
+  const disposeAdvise = 简单工具('voxel_advise',
+    'When you hit a wall (block cap, cost), this tells you WHICH LEVEL to change rather than just how much is left: '
+    + 'building level (reuse forms as macros), code level (switch to voxel_block / macros), '
+    + 'macro level (spread out, go vertical). Returns nothing actionable when things are fine.',
+    {},
+    'advise')
+
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
-      try { disposeBuild() } catch (error) { /* 已卸载 */ }
-      try { disposeDemolish() } catch (error) { /* 已卸载 */ }
+      try { disposeBuild() } catch (error) { /* 已卸载 */ }      try { disposeDemolish() } catch (error) { /* 已卸载 */ }
       try { disposeQuery() } catch (error) { /* 已卸载 */ }
       try { disposePlace() } catch (error) { /* 已卸载 */ }
       try { disposeReset() } catch (error) { /* 已卸载 */ }

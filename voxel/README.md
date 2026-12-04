@@ -7,8 +7,8 @@
 
 | 文件 | 是什么 | 谁读 |
 |---|---|---|
-| `MANUAL.md` | AI 操作手册：frame 语法、24 色、仓库、固化 | 创世 AI（技能 `genesis-voxel` 的源） |
-| `AXIOMS.md` | 建筑公理：七条规则，把任意需求拆成可施工步骤 | 创世 AI（技能 `arch-axioms` 的源） |
+| `MANUAL.md` | AI 操作手册：23 个指令、39 种材质、返回值、宏/图纸、图片转方块 | 创世 AI（技能 `genesis-voxel` 的源） |
+| `AXIOMS.md` | 建筑公理：16 条，把任意需求拆成可施工步骤 | 创世 AI（技能 `arch-axioms` 的源） |
 | `png-decoder.js` | 零依赖 PNG 解码器 + 图片转方块网格 | `index.js`（`voxel_image` 工具） |
 | `jpeg-decoder.js` | JPEG 解码器（jpeg-js 0.4.4，MIT/Apache） | `index.js`（`voxel_image` 工具） |
 | `layer-split.js` | 抠图：检测背景色 + 洪水填充 + 拆背景/人物两张图 | `index.js`（`voxel_layered` 工具） |
@@ -43,7 +43,7 @@ client/index.js 里的那一份   给界面面板用（浏览器侧）
 **同样的逻辑写两遍，因为跑在不同进程里，没法共享。**
 改一边必须改另一边 —— 判定条件是「从四条边找背景色、洪水填充、连通区域才算背景」。
 
-## 24 色调色板 —— 三处必须同步
+## 39 种材质 —— 三处必须同步
 
 ```
 引擎着色器 palette()      GLSL vec3（不能从 JS 注入，只能各存一份）

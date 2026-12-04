@@ -141,7 +141,7 @@ window.__bmSampler.summary()
 
 ## 五条硬规矩（来自 AI-PLAYING-GUIDE）
 
-1. **先读源码，别猜机制。** 原版源码在 `E:\DeepSeek 工作区\游戏\Bomberman-JS-master\`
+1. **先读源码，别猜机制。** 原版源码在 `<本地>\Bomberman-JS-master\`
 2. **一次只改一个假设。** 改五个地方崩了，不知道哪坏的
 3. **格子没变 ≠ 角色没动。** 可能卡在两格中间（见 PHYSICS 文档）
 4. **反馈要能验真。** 说「走了」就得有位置变化，「炸了」就得有分数
